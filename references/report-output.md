@@ -78,3 +78,16 @@ python scripts/review_report.py --input output/draft.json --review output/ai-rev
 正常生成 `compose_direct.build_direct_payload`（`compose_fusion_report.py` 默认直连模式）在返回前调用同一函数，JSON/HTML/Markdown 使用同一整理结果；重复调用保持幂等。整理只重算章节填充数并保留构建时声明的章节总数，缺失维度不会被折叠成 100% 覆盖；`data["calls"]` / `_meta["calls"]` 存在时作为既有调用证据传入，不触发二次查询。
 
 审校复核：完整保留有来源的摘要句子及采集层“数据缺口／主体解析受阻”提示；重审不得引用 `/core_analysis/ai_normalization` 等既有 AI 视图作为原始证据。HTML 与 Markdown 应使用一致的样本数量、趋势顺序及数据列，单元格中的竖线和换行不得破坏表格结构。
+
+<!-- DOMAIN_DELIVERABLES_REFOUT_DOC -->
+## 领域原生交付物契约
+
+除统一骨架报告外，`compose_*.py` 在 `prepare_draft()` 后与 `review_report.py` 在 `apply_review()` 后均会在同目录触发领域交付物渲染，并将元数据写入顶层 `deliverables` 列表（每项含 `kind` / `path` / `title`）：
+
+- **`B2B商机线索与跟进CRM台账_<主体>.xlsx`**（`deliverables[].kind = "`xlsx`"`）：5-Sheet CRM 台账（商机线索与定性总览 / 采购需求vs历史中标分列 / 扩张信号(经营融资招聘云) / 舆情情绪与跟进避坑 / B2B商机跟进CRM台账），含跟进状态下拉校验。
+- **`B2B商机信号交互看板_<主体>.html`**（`deliverables[].kind = "`board_html`"`）：纯离线交互 B2B 商机信号与跟进看板（多域线索联动 + 负面舆情预警 + 静态 `<svg>` 保底），零外部 CDN。
+- **`B2B商机跟进速报_<主体>.md`**（`deliverables[].kind = "`brief_md`"`）：面向销售/BD 团队的 Markdown 商机跟进速报。
+
+- **开关与依赖**：需安装 `openpyxl`（及本机 Node.js 用于静态 SVG 预渲染）；支持 `--no-deliverables` 抑制交付件写入。
+- **离线与空值保底**：所有 Office 产物需通过 OOXML Schema 校验；所有 HTML 交付物零外部 CDN，稀疏/空数据回退渲染真实证据覆盖率仪表盘 `<svg>`，不编造业务数值。
+- **领域防幻觉底线**：中标记录与甲方采购需求严格分列不混淆；双招聘统计窗口同值不重复计数；不预测成交概率或采购预算。

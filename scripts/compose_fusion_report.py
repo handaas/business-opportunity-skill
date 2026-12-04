@@ -27,25 +27,69 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from common import json_dumps, print_json
 from semantic_review import prepare_draft
 from render_report import render_html, render_markdown, html_to_pdf
+from bizopp_model import build_bizopp_model
+from deliver_bizopp_workbook import build_bizopp_workbook
+from deliver_bizopp_board import render_bizopp_board_html
+from deliver_bizopp_brief import render_bizopp_brief_markdown
 
 SKILLS_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
+def _safe_filename(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\s]+', "_", str(name or "").strip()).strip("_")
+    return (cleaned or "目标企业")[:40]
+
+
+def generate_deliverables(payload: Dict[str, Any], out_dir: pathlib.Path) -> List[Dict[str, str]]:
+    """Produce 5-Sheet Opportunity CRM Excel, Interactive Action Board HTML & Brief MD."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    subject = payload.get("subject") or {}
+    core = payload.setdefault("core_analysis", {})
+    if "bizopp_crm" not in core:
+        core["bizopp_crm"] = build_bizopp_model(
+            payload, dry_run=bool((payload.get("data_source") or {}).get("dry_run"))
+        )
+    safe_name = _safe_filename(str(subject.get("enterprise") or subject.get("match_raw") or "目标企业"))
+    xlsx_path = out_dir / f"B2B商机线索与跟进CRM台账_{safe_name}.xlsx"
+    board_path = out_dir / f"B2B商机信号交互看板_{safe_name}.html"
+    brief_path = out_dir / f"B2B商机跟进速报_{safe_name}.md"
+    build_bizopp_workbook(payload, xlsx_path)
+    board_path.write_text(render_bizopp_board_html(payload), encoding="utf-8")
+    brief_path.write_text(render_bizopp_brief_markdown(payload), encoding="utf-8")
+    deliverables = [
+        {"kind": "xlsx", "title": "B2B商机线索与跟进CRM台账（5-Sheet Excel）", "path": str(xlsx_path)},
+        {"kind": "board_html", "title": "B2B商机信号与跟进交互看板（HTML）", "path": str(board_path)},
+        {"kind": "brief_md", "title": "B2B商机跟进速报（Markdown）", "path": str(brief_path)},
+    ]
+    payload["deliverables"] = deliverables
+    return deliverables
+
+
 def _emit(payload: Dict[str, Any], args: argparse.Namespace) -> None:
-    """Write JSON + optional HTML + Markdown output."""
+    """Write JSON + optional HTML + Markdown + deliverables output."""
     payload = prepare_draft(payload)
+
+    if not getattr(args, "no_deliverables", False):
+        deliv_dir = None
+        if args.report_output:
+            deliv_dir = pathlib.Path(args.report_output).expanduser().parent
+        elif args.output:
+            deliv_dir = pathlib.Path(args.output).expanduser().parent
+        if deliv_dir is not None:
+            generate_deliverables(payload, deliv_dir)
 
     if args.output:
         out = pathlib.Path(args.output).expanduser()
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json_dumps(payload, pretty=True), encoding="utf-8")
-        print_json({"ok": True, "json": str(out), "dry_run": args.dry_run})
+        print_json({"ok": True, "json": str(out), "dry_run": args.dry_run, "deliverables": payload.get("deliverables", [])})
     else:
         print_json(payload)
     if args.report_output:
@@ -77,17 +121,33 @@ def main() -> None:
     parser.add_argument("--output", help="输出 JSON 路径")
     parser.add_argument("--report-output", help="同时输出 HTML + Markdown")
     parser.add_argument("--pdf-output", help="额外输出 PDF 报告（.pdf）；需要 Playwright + Chromium")
+    parser.add_argument("--no-deliverables", action="store_true", help="跳过生成商机CRM Excel、交互看板 HTML 与速报 MD")
+    parser.add_argument("--probe-top", type=int, default=10, help="L4 跨标讯/资质 MCP 穿透重点子公司上限（默认 10）")
+    parser.add_argument("--no-deep-probe", action="store_true", help="关闭 L4 跨 MCP 子公司标讯/拟建/高新穿透，交付物彻底隐藏 L4 板块")
     args = parser.parse_args()
 
     if args.max_pages is not None and (args.max_pages < 1):
         parser.error("--max-pages 必须为正整数（默认 1）")
+
+    deep_on = not args.no_deep_probe
 
     # Default: direct multi-MCP mode (unless legacy flags explicitly request old engine)
     use_direct = not (args.no_direct_mcp or args.reports_dir or args.skills_dir)
     if use_direct:
         print(f"模式: 直连多 MCP 交叉分析（{'dry-run 缓存' if args.dry_run else '真实查询'}）", file=sys.stderr)
         from compose_direct import build_direct_payload
-        payload = build_direct_payload(args.enterprise, args.keyword_type, dry_run=args.dry_run, skills_root=str(SKILLS_ROOT), max_pages=args.max_pages)
+        payload = build_direct_payload(
+            args.enterprise,
+            args.keyword_type,
+            dry_run=args.dry_run,
+            skills_root=str(SKILLS_ROOT),
+            max_pages=args.max_pages,
+            deep_probe=deep_on,
+            probe_top=max(0, int(args.probe_top)),
+        )
+        payload.setdefault("data_source", {})["enabled_modules"] = {"deep_probe_enabled": deep_on}
+        if isinstance((payload.get("core_analysis") or {}).get("bizopp_forensics"), dict):
+            payload["core_analysis"]["bizopp_forensics"]["deep_probe_enabled"] = deep_on
         _emit(payload, args)
         return
 

@@ -209,6 +209,20 @@ python scripts/compose_fusion_report.py \
 
 HTML 打开时先显示生成期内嵌的静态 SVG 图表，无需 JavaScript；允许 JavaScript 时再以 ECharts 增强 tooltip、图例等交互，交互失败仍保留静态图表。静态优先渲染不保证会剥离 SVG / 图片或只展示 HTML 源码的平台能显示图表。
 
+<!-- DOMAIN_DELIVERABLES_README_DOC -->
+### 领域原生交付物（Multi-Format Deliverables）
+
+除标准 `report.html` / `report.md` / `report.json` 外，默认还在同一输出目录自动生成贴合本领域工作流的高价值交付件：
+
+| 文件 | 说明 |
+| --- | --- |
+| `B2B商机线索与跟进CRM台账_<主体>.xlsx` | 5-Sheet CRM 台账（商机线索与定性总览 / 采购需求vs历史中标分列 / 扩张信号(经营融资招聘云) / 舆情情绪与跟进避坑 / B2B商机跟进CRM台账），含跟进状态下拉校验 |
+| `B2B商机信号交互看板_<主体>.html` | 纯离线交互 B2B 商机信号与跟进看板（多域线索联动 + 负面舆情预警 + 静态 `<svg>` 保底），零外部 CDN |
+| `B2B商机跟进速报_<主体>.md` | 面向销售/BD 团队的 Markdown 商机跟进速报 |
+
+- 依赖扩展：`openpyxl`；可在命令行附加 `--no-deliverables` 仅输出基础 HTML/MD/JSON。
+- **核验与边界**：中标记录与甲方采购需求严格分列不混淆；双招聘统计窗口同值不重复计数；不预测成交概率或采购预算。
+
 ### 重渲染已有 JSON
 
 ```bash

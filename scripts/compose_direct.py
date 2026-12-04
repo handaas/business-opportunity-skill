@@ -6,6 +6,10 @@ import datetime as dt
 import json
 from typing import Any, Dict, List, Mapping, Optional
 import mcp_orchestration as orch
+from bizopp_hygiene import clean_bizopp_data
+from bizopp_forensics import build_bizopp_forensics
+from bizopp_conclusions import synthesize_bizopp_conclusions
+from bizopp_cross_probe import probe_subsidiaries_bizopp
 
 REPORT_TYPE = "business_opportunity_direct"
 BANNER = "企业商机事实与线索报告"
@@ -458,11 +462,13 @@ def apply_content_review(
 def build_direct_payload(
     enterprise: str, keyword_type: str, *, dry_run: bool, skills_root: str,
     max_pages: Optional[int] = None, calls: Any = None,
+    deep_probe: bool = False, probe_top: int = 10,
 ) -> Dict[str, Any]:
-    data = orch.collect_direct(
+    raw_data = orch.collect_direct(
         enterprise, keyword_type, dry_run=dry_run, skills_root=skills_root,
         detail_max_pages=max_pages,
     )
+    data, data_hygiene = clean_bizopp_data(raw_data)
     meta = data.get("_meta") or {}
     evidence = calls
     if evidence is None:
@@ -649,6 +655,19 @@ def build_direct_payload(
     }
     total_sections = len(DOMAINS)
     populated = len(sections)
+    probe_result: Optional[Dict[str, Any]] = None
+    if deep_probe and not dry_run and probe_top > 0:
+        ent_block = data.get("enterprise") if isinstance(data.get("enterprise"), Mapping) else {}
+        investments = ent_block.get("investments") or []
+        probe_result = probe_subsidiaries_bizopp(canon, investments, max_entities=probe_top)
+    forensics = build_bizopp_forensics(
+        canon,
+        data,
+        probe_result=probe_result,
+        deep_probe_enabled=bool(deep_probe),
+        dry_run=dry_run,
+    )
+    core["bizopp_forensics"] = forensics
     abstract = f"本报告对「{canon}」进行商机事实整理。" + str(verdict["summary"])
     report = {
         "report_type": REPORT_TYPE,
@@ -694,6 +713,10 @@ def build_direct_payload(
                 "empty_sections": total_sections - populated,
                 "coverage_pct": round(populated / total_sections * 100),
             },
+            "data_hygiene": data_hygiene,
+            "enabled_modules": {
+                "deep_probe_enabled": bool(deep_probe),
+            },
             "tool_errors": list(errors),
             "products": [{"name": p} for p in PRODUCTS],
         },
@@ -711,11 +734,7 @@ def build_direct_payload(
                 "如需更多明细页，请先规划所需结论与数据维度，再用 --max-pages N 明确页数预算；"
                 "若预算不足以支撑关键结论，必须说明证据缺口与预计所需额外页数，不得悄悄降级结论或扩大计费范围。"
             )
-            report["abstract"] += budget_note
-            report["summary"] += budget_note
             report["caliber"]["limit"] += budget_note
         for note in (meta.get("schema_limited") or {}).values():
-            report["abstract"] += note
-            report["summary"] += note
             report["caliber"]["limit"] += note
-    return apply_content_review(report, evidence)
+    return synthesize_bizopp_conclusions(apply_content_review(report, evidence))
