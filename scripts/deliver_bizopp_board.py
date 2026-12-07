@@ -83,7 +83,7 @@ def render_bizopp_board_html(payload: Mapping[str, Any]) -> str:
     # Hygiene audit notice
     hygiene_html = ""
     if hygiene.get("summary_text"):
-        hygiene_html = f'<div class="hygiene-bar"><strong>MCP 首步质检清洗：</strong>{_esc(hygiene.get("summary_text"))}</div>'
+        hygiene_html = f'<div class="hygiene-bar"><strong>首步数据核查：</strong>{_esc(hygiene.get("summary_text"))}</div>'
 
     # L3 Forensics KPI strip + resonance matrix + timeline + entry angles
     kpi_cards: List[str] = []
@@ -154,7 +154,7 @@ def render_bizopp_board_html(payload: Mapping[str, Any]) -> str:
         else:
             l4_html = (
                 '<section class="card"><div class="panel-title">L4 重点子公司标讯、拟建项目与高新资质穿透</div>'
-                f'<p style="font-size:12.5px;color:var(--muted);margin:0;">已执行跨标讯/资质 MCP 穿透（探测 {_esc(kpis.get("probed_subsidiaries", 0))} 家主体），暂未检出子公司标讯、拟建项目或高新资质命中。</p></section>'
+                f'<p style="font-size:12.5px;color:var(--muted);margin:0;">已执行标讯与资质深度穿透（探测 {_esc(kpis.get("probed_subsidiaries", 0))} 家主体），暂未检出子公司标讯、拟建项目或高新资质命中。</p></section>'
             )
 
     crm = list(model.get("crm_actions") or [])

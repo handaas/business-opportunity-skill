@@ -1,4 +1,9 @@
 interface:
-  display_name: "B2B 商机线索研判与 CRM 行动台账"
-  short_description: "直连 6 个 MCP 梳理买方采购、中标边界、扩张与舆情线索，产出 B2B 商机 CRM 台账（.xlsx）、交互看板（.html）、跟进速报（.md）及基线报告。"
-  default_prompt: "使用 $business-opportunity-report 对「企业名称」做 B2B 商机线索挖掘，输出商机 CRM 台账 Excel、商机信号看板 HTML、跟进速报 MD 及基线报告。"
+  display_name: "企业多维商机洞察与共振识别（V2）"
+  short_description: "V2 高质量交付物驱动：企业多维商机洞察与共振识别（单一旗舰双态看板 + 领域 Office + IM 速报 + A4 PDF）"
+  default_prompt: >-
+    严格执行 business-opportunity-skill V2 三步脚本闭环：
+    1) 视情况轻量澄清（带(推荐)项）；
+    2) 运行 python3 <SKILL_DIR>/scripts/collect_data.py 采集清洗并输出 data.json；
+    3) 结合 data.json 编写可选 ai_insights.json 深化研判；
+    4) 运行 python3 <SKILL_DIR>/scripts/build_deliverables.py 编译单一旗舰双态 HTML、领域 Office、IM 速报与可选 PDF，确保 verify_gate.py 返回 ok:true（严禁产出旧版 report.html/report.md 或甩锅文案）。

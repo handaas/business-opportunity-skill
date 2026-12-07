@@ -114,14 +114,14 @@ def _build_dry_run_forensics(enterprise: str, *, deep_probe_enabled: bool) -> Di
             },
             {
                 "angle": "风险前置校验后的合规触达",
-                "trigger_basis": "【样例演练】负面舆情非零，且司法/信用风险未在本 Skill 全面查询",
+                "trigger_basis": "【样例演练】负面舆情非零，且司法/信用风险未纳入本次商机扫描范围",
                 "suggested_action": "正式商务报价前联动企业风险排查，确认回款与履约安全边界",
                 "non_fabrication_guard": "严禁用正面扩张信号抵消风险核验",
             },
         ],
         "subsidiary_probes": sub_probes,
         "probe_errors": [],
-        "methodology": "【样例演练】L3 构建多信号 Trigger Event 共振矩阵、活跃窗口时间线与客观切入视角映射；L4 跨标讯/资质 MCP 穿透重点子公司拟建项目与高新资质（绝不捏造成交概率）。",
+        "methodology": "【样例演练】L3 构建多信号 Trigger Event 共振矩阵、活跃窗口时间线与客观切入视角映射；L4 深度穿透重点子公司拟建项目与高新资质（绝不捏造成交概率）。",
     }
 
 
@@ -276,7 +276,7 @@ def build_bizopp_forensics(
             "angle": "采购侧历史品类对口切入",
             "trigger_basis": f"公开采购统计命中 {len(proc_products)} 类标的（如 {top_p}）",
             "suggested_action": "联系采购部或对应业务条线，核实年度续采、扩容或二期招标计划",
-            "non_fabrication_guard": "严禁将历史统计直接等同于当前已获批预算或成单率",
+            "non_fabrication_guard": "注意区分，不宜直接将历史统计直接等同于当前已获批预算或成单率",
         })
     elif win_subjects or bid_total > 0:
         entry_angles.append({
@@ -302,7 +302,7 @@ def build_bizopp_forensics(
     if neg_cnt > 0:
         entry_angles.append({
             "angle": "信用与负面舆情前置核验",
-            "trigger_basis": f"舆情统计含负面 {neg_cnt} 条，且司法诉讼风险未在本 Skill 全面查询",
+            "trigger_basis": f"舆情统计含负面 {neg_cnt} 条，且司法诉讼风险未纳入本次商机扫描范围",
             "suggested_action": "在投入商务资源或账期授信前，先复核负面正文与风控尽调结果",
             "non_fabrication_guard": "负面信号不可被扩张信号抵消",
         })

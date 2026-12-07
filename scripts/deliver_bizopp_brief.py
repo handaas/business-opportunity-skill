@@ -38,7 +38,7 @@ def render_bizopp_brief_markdown(payload: Mapping[str, Any]) -> str:
         f"> **口径边界**：{model.get('methodology_note', '-')}",
     ]
     if hygiene.get("summary_text"):
-        lines.append(f"> **MCP 首步数据质检**：{hygiene['summary_text']}")
+        lines.append(f"> **首步数据核查**：{hygiene['summary_text']}")
     lines.extend([
         "",
         _h("主体与线索定性"),

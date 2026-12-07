@@ -240,7 +240,7 @@ def _extract_findings(report: Mapping[str, Any]) -> List[Dict[str, Any]]:
             "核心发现", conf, cs, "L3多域扩张信号共振",
             f"{fk.get('resonance_level', f'命中 {len(res_m)} 信号域')}（涵盖：{dims}）",
             f"时间轴归集 {len(f.get('buying_window_timeline') or [])} 个关键窗口事件；采购需求与历史中标严格分列",
-            "按共振强度优先安排大客户销售切入，严禁将历史中标误读为采购预算",
+            "按共振强度优先安排大客户销售切入，注意区分，不宜直接将历史中标误读为采购预算",
         ))
 
     angles = list(f.get("entry_angles") or [])

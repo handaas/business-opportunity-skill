@@ -139,7 +139,7 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
         ])
     if hygiene.get("summary_text"):
         ov_rows.append([
-            "MCP 首步数据质检",
+            "首步数据核查",
             str(hygiene.get("summary_text")),
             "质检审计统计",
             f"原始 {hygiene.get('raw_records', 0)} 条 / 去重 {hygiene.get('dedup_removed', 0)} 条 / 有效 {hygiene.get('clean_records', 0)} 条 / 异常 {hygiene.get('anomaly_count', 0)} 处",
@@ -209,8 +209,8 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
         ws6 = wb.create_sheet("子公司标讯与高新穿透(L4)")
         r = _banner(
             ws6, 7,
-            f"{model['subject_name']} · 重点子公司标讯、拟建项目与高新资质跨 MCP 穿透（L4）",
-            "跨 bidding-mcp-server 与 qualification-mcp-server 穿透结果，拟建公示不等同已正式发标。",
+            f"{model['subject_name']} · 重点子公司标讯、拟建项目与高新资质穿透（L4）",
+            "招采与资质专项穿透结果，拟建公示不等同已正式发标。",
         )
         sub_probes = list(forensics.get("subsidiary_probes") or [])
         if sub_probes:
@@ -231,7 +231,7 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
                 center_cols={2, 3, 4, 5},
             )
         else:
-            ws6.cell(r, 1, f"已执行 L4 跨 MCP 子公司穿透（探测 {kpis.get('probed_subsidiaries', 0)} 家主体），暂未检出标讯/拟建项目或高新资质命中。").font = _MUTED_FONT
+            ws6.cell(r, 1, f"已执行 L4 子公司深度穿透（探测 {kpis.get('probed_subsidiaries', 0)} 家主体），暂未检出标讯/拟建项目或高新资质命中。").font = _MUTED_FONT
         ws6.freeze_panes = "A5"
 
     out = pathlib.Path(output_path)

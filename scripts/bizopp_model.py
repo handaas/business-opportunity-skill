@@ -22,7 +22,7 @@ def _demo_bizopp_model(enterprise: str) -> Dict[str, Any]:
         "confirmed": False,
         "confirm_reason": "离线 --dry-run 演练模式（主体尚未实采确认）",
         "verdict_level": "样例演练 · 不构成成交/预算判断",
-        "verdict_recommendation": "接入真实 MCP 并确认采购主体后再建档跟进",
+        "verdict_recommendation": "接入实时数据源并确认采购主体后再建档跟进",
         "methodology_note": (
             "1) 明确区分“采购方主动采购线索（procurement/purchase）”与“供应方历史中标统计（bid_win）”，绝不将中标业绩视作买方需求；"
             "2) 招聘/上云/融资仅反映组织活动信号，不推算实际采购预算或成单概率；"
@@ -134,7 +134,7 @@ def build_bizopp_model(payload: Mapping[str, Any], *, dry_run: bool = False) -> 
         "methodology_note": (
             "1) 采购需求线索与供应方中标统计严格分列，中标不等于买方采购；"
             "2) 绝不凭招聘、域名、融资推算采购预算或赢单率；"
-            "3) 司法与合规风险未在本 Skill 全面核验，商机建档前请协同风控排查。"
+            "3) 本次商机扫描未纳入司法与合规专项尽调，商机建档前请协同风控排查。"
         ),
         "profile_kv": base or metrics or {"企业名称": canon},
         "procurement_leads": procurement_leads,

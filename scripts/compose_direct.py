@@ -639,7 +639,7 @@ def build_direct_payload(
     ]
     if not confirmed:
         missing.insert(0, "主体工商确认")
-    missing.append("司法与合规风险（本 skill 未查询）")
+    missing.append("司法与合规风险（未纳入本次扫描范围）")
     verdict = {
         "level": "线索观察" if confirmed else "数据不足",
         "recommendation": "进入人工核验" if confirmed else "先确认主体",
