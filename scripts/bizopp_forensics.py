@@ -121,7 +121,7 @@ def _build_dry_run_forensics(enterprise: str, *, deep_probe_enabled: bool) -> Di
         ],
         "subsidiary_probes": sub_probes,
         "probe_errors": [],
-        "methodology": "【样例演练】L3 构建多信号 Trigger Event 共振矩阵、活跃窗口时间线与客观切入视角映射；L4 深度穿透重点子公司拟建项目与高新资质（绝不捏造成交概率）。",
+        "methodology": "【样例演练】构建多信号共振矩阵、活跃窗口时间线与客观切入视角映射，并核查重点子公司拟建项目与高新资质（不推算成交概率）。",
     }
 
 
@@ -313,8 +313,8 @@ def build_bizopp_forensics(
     planned_hits = sum(int(x.get("planned_total") or 0) for x in sub_probes)
     if deep_probe_enabled and planned_hits > 0:
         entry_angles.insert(0, {
-            "angle": "子公司拟建项目前置跟进（L4穿透）",
-            "trigger_basis": f"L4 穿透 {len(sub_probes)} 家重点主体，检出 {planned_hits} 条拟建项目线索",
+            "angle": "子公司拟建项目前置跟进",
+            "trigger_basis": f"核查 {len(sub_probes)} 家重点主体，检出 {planned_hits} 条拟建项目线索",
             "suggested_action": "核实拟建项目审批进度与集团/子公司招采决策分工，尽早建立技术对接",
             "non_fabrication_guard": "拟建项目不等同已发标，须人工确认立项状态与落地周期",
         })
@@ -335,5 +335,5 @@ def build_bizopp_forensics(
         "entry_angles": entry_angles,
         "subsidiary_probes": sub_probes,
         "probe_errors": probe_errors,
-        "methodology": "L3 基于清洗后多域原始记录构建 Trigger Event 共振矩阵、活跃时间线与客观切入映射（绝不捏造成交概率/预算）；L4 开启时穿透重点子公司标讯、拟建项目与高新资质。",
+        "methodology": "基于清洗后多域原始记录构建多信号共振矩阵、活跃时间线与客观切入映射（不推算成交概率或预算）；开启关联核查时同步核对重点子公司标讯、拟建项目与高新资质。",
     }

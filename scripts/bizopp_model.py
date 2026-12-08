@@ -111,17 +111,56 @@ def build_bizopp_model(payload: Mapping[str, Any], *, dry_run: bool = False) -> 
     if not confirmed:
         crm_actions.append({"id": f"OPP-{idx:02d}", "track": "主体身份确认", "clue": "工商名称与统一信用代码尚未同时确认", "owner_action": "先核验企业唯一法人全称及母子公司关系", "stage": "待研判"})
         idx += 1
-    if procurement_leads:
-        crm_actions.append({"id": f"OPP-{idx:02d}", "track": "采购需求跟进", "clue": f"采购侧线索 {len(procurement_leads)} 项", "owner_action": "核实最近招标主体、标段明细与关键决策部门", "stage": "待研判"})
+    for pl in procurement_leads[:8]:
+        title_p = _s(pl.get("品类/标的"))
+        stat_p = _s(pl.get("频次/状态"))
+        reg_p = _s(pl.get("区域"))
+        crm_actions.append({
+            "id": f"OPP-{idx:02d}",
+            "track": "买方采购/拟建跟进",
+            "clue": f"{title_p}（{stat_p}" + (f"，{reg_p}" if reg_p != "-" else "") + "）",
+            "owner_action": "对接招标/基建/设备采购部门，核实标段规格书与供应商入库门槛",
+            "stage": "待研判",
+        })
         idx += 1
-    elif win_leads:
-        crm_actions.append({"id": f"OPP-{idx:02d}", "track": "生态伙伴/中标边界核验", "clue": "仅发现中标统计（非买方采购）", "owner_action": "勿当做直接买方需求，评估联合投标或分包供应可能", "stage": "待研判"})
-        idx += 1
-    if expansion_signals:
-        crm_actions.append({"id": f"OPP-{idx:02d}", "track": "扩张触点核查", "clue": f"覆盖 {len(expansion_signals)} 类扩张/触点信号", "owner_action": "结合公开官网、近期招标与业务线动态逐项验证", "stage": "待研判"})
+    if not procurement_leads:
+        for wl in win_leads[:3]:
+            crm_actions.append({
+                "id": f"OPP-{idx:02d}",
+                "track": "生态配套/分包协作",
+                "clue": f"{_s(wl.get('标的'))}：{_s(wl.get('数量'))}（供应方历史中标统计，非直接买方需求）",
+                "owner_action": "评估作为其上游配套分包商或联合投标伙伴的切入可能",
+                "stage": "待研判",
+            })
+            idx += 1
+    # Expand active subsidiary procurement / proposed project leads from forensics if available
+    bf = core.get("bizopp_forensics") if isinstance(core.get("bizopp_forensics"), Mapping) else {}
+    for sp in (bf.get("subsidiary_probes") or [])[:8]:
+        if not isinstance(sp, Mapping):
+            continue
+        sub_name = _s(sp.get("name") or sp.get("enterprise"))
+        bid_n = int(sp.get("bid_count") or sp.get("bidding_total") or 0)
+        prop_n = int(sp.get("proposed_count") or sp.get("proposed_projects") or 0)
+        if sub_name != "-" and (bid_n > 0 or prop_n > 0):
+            crm_actions.append({
+                "id": f"OPP-{idx:02d}",
+                "track": "活跃子公司前置切入",
+                "clue": f"{sub_name}：公开标讯 {bid_n} 条 / 拟建项目 {prop_n} 条",
+                "owner_action": "优先围绕拟建项目与高频招采子公司开展前置技术交流，同步报备集团采购中心",
+                "stage": "待研判",
+            })
+            idx += 1
+    for es in expansion_signals:
+        crm_actions.append({
+            "id": f"OPP-{idx:02d}",
+            "track": f"扩张信号核查·{es.get('维度', '-')}",
+            "clue": str(es.get("事实") or "-")[:90],
+            "owner_action": "结合对应业务线动态核实近期预算与采购立项节奏",
+            "stage": "待研判",
+        })
         idx += 1
     if any("负" in k and v > 0 for k, v in sentiment.items()):
-        crm_actions.append({"id": f"OPP-{idx:02d}", "track": "舆情避坑复核", "clue": "存在非零负面舆情计数", "owner_action": "调取负面舆情原文及司法风险后评估合作边界", "stage": "待研判"})
+        crm_actions.append({"id": f"OPP-{idx:02d}", "track": "舆情与信用复核", "clue": "存在非零负面舆情计数", "owner_action": "调取负面舆情原文及司法风险后评估合作与账期边界", "stage": "待研判"})
 
     return {
         "is_demo_sample": False,

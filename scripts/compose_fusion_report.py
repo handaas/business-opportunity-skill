@@ -132,8 +132,8 @@ def main() -> None:
     parser.add_argument("--report-output", help="同时输出 HTML + Markdown")
     parser.add_argument("--pdf-output", help="额外输出 PDF 报告（.pdf）；需要 Playwright + Chromium")
     parser.add_argument("--no-deliverables", action="store_true", help="跳过生成商机CRM Excel、交互看板 HTML 与速报 MD")
-    parser.add_argument("--probe-top", type=int, default=10, help="L4 跨标讯/资质 MCP 穿透重点子公司上限（默认 10）")
-    parser.add_argument("--no-deep-probe", action="store_true", help="关闭 L4 跨 MCP 子公司标讯/拟建/高新穿透，交付物彻底隐藏 L4 板块")
+    parser.add_argument("--probe-top", type=int, default=10, help="重点子公司标讯与高新资质核查上限（默认 10）")
+    parser.add_argument("--no-deep-probe", action="store_true", help="关闭子公司标讯/拟建/高新核查，交付物自动省略对应板块")
     args = parser.parse_args()
 
     if args.max_pages is not None and (args.max_pages < 1):

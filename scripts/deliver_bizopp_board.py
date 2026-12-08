@@ -88,11 +88,11 @@ def render_bizopp_board_html(payload: Mapping[str, Any]) -> str:
     # L3 Forensics KPI strip + resonance matrix + timeline + entry angles
     kpi_cards: List[str] = []
     if kpis:
-        kpi_cards.append(f'<div class="kpi"><div class="kl">L3 信号共振状态</div><div class="kv">{_esc(kpis.get("resonance_level", "-"))}</div></div>')
+        kpi_cards.append(f'<div class="kpi"><div class="kl">信号共振状态</div><div class="kv">{_esc(kpis.get("resonance_level", "-"))}</div></div>')
         kpi_cards.append(f'<div class="kpi"><div class="kl">活跃时间线事件</div><div class="kv">{_esc(kpis.get("timeline_events", 0))} 条</div></div>')
         kpi_cards.append(f'<div class="kpi"><div class="kl">客观切入视角</div><div class="kv">{_esc(kpis.get("entry_angle_count", 0))} 项</div></div>')
         if deep_probe_enabled:
-            kpi_cards.append(f'<div class="kpi"><div class="kl">L4 子公司穿透</div><div class="kv">{_esc(kpis.get("probed_subsidiaries", 0))} 家 / 拟建 {_esc(kpis.get("subsidiary_planned_hits", 0))} 条</div></div>')
+            kpi_cards.append(f'<div class="kpi"><div class="kl">子公司标讯核查</div><div class="kv">{_esc(kpis.get("probed_subsidiaries", 0))} 家 / 拟建 {_esc(kpis.get("subsidiary_planned_hits", 0))} 条</div></div>')
     kpi_html = f'<div class="kpi-grid">{"".join(kpi_cards)}</div>' if kpi_cards else ""
 
     l3_sections: List[str] = []
@@ -104,7 +104,7 @@ def render_bizopp_board_html(payload: Mapping[str, Any]) -> str:
             for x in res_rows
         )
         l3_sections.append(
-            '<section class="card"><div class="panel-title">L3 多信号 Trigger Event 共振矩阵（严禁捏造成交概率）</div>'
+            '<section class="card"><div class="panel-title">多信号共振矩阵（基于客观公开记录）</div>'
             '<div style="overflow-x:auto;"><table><thead><tr><th>信号域</th><th>命中状态</th><th>清洗后事实证据</th><th>反幻觉边界</th></tr></thead>'
             f'<tbody>{tr}</tbody></table></div></section>'
         )
@@ -147,13 +147,13 @@ def render_bizopp_board_html(payload: Mapping[str, Any]) -> str:
                 for x in sub_probes
             )
             l4_html = (
-                f'<section class="card"><div class="panel-title">L4 重点子公司标讯、拟建项目与高新资质穿透（已探测 {len(sub_probes)} 家主体）</div>'
+                f'<section class="card"><div class="panel-title">重点子公司标讯、拟建项目与高新资质核查（已探测 {len(sub_probes)} 家主体）</div>'
                 '<div style="overflow-x:auto;"><table><thead><tr><th>穿透主体</th><th>股权关系</th><th>标讯数</th><th>拟建项目</th><th>高新资质</th><th>最新拟建项目线索</th></tr></thead>'
                 f'<tbody>{sp_tr}</tbody></table></div></section>'
             )
         else:
             l4_html = (
-                '<section class="card"><div class="panel-title">L4 重点子公司标讯、拟建项目与高新资质穿透</div>'
+                '<section class="card"><div class="panel-title">重点子公司标讯、拟建项目与高新资质核查</div>'
                 f'<p style="font-size:12.5px;color:var(--muted);margin:0;">已执行标讯与资质深度穿透（探测 {_esc(kpis.get("probed_subsidiaries", 0))} 家主体），暂未检出子公司标讯、拟建项目或高新资质命中。</p></section>'
             )
 

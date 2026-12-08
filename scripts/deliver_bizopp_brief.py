@@ -48,7 +48,7 @@ def render_bizopp_brief_markdown(payload: Mapping[str, Any]) -> str:
     ])
     kpis = forensics.get("summary_kpis") if isinstance(forensics.get("summary_kpis"), Mapping) else {}
     if kpis.get("resonance_level"):
-        lines.append(f"- **L3 多信号共振**：{kpis['resonance_level']}")
+        lines.append(f"- **多信号共振**：{kpis['resonance_level']}")
 
     lines.extend(["", _h("采购需求线索 vs 历史中标（分列不混同）"), ""])
     for p in (model.get("procurement_leads") or [])[:6]:
@@ -74,7 +74,7 @@ def render_bizopp_brief_markdown(payload: Mapping[str, Any]) -> str:
 
     # L4 section STRICTLY hidden when deep_probe_enabled is False
     if deep_probe_enabled and forensics:
-        lines.extend(["", _h("重点子公司标讯、拟建项目与高新穿透（L4）"), ""])
+        lines.extend(["", _h("重点子公司标讯、拟建项目与高新核查"), ""])
         sub_probes = list(forensics.get("subsidiary_probes") or [])
         if sub_probes:
             for sp in sub_probes[:8]:

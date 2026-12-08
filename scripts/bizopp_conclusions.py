@@ -105,7 +105,7 @@ def _pagination_gate(report: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _detail_conf(sample_n: int, gate: Mapping[str, Any], *, is_stats: bool = False, is_l4: bool = False) -> Tuple[str, float]:
     if is_l4:
-        return "高置信(跨源核验)", 1.0
+        return "高置信(多维交叉核对)", 1.0
     if is_stats:
         return "高置信(全量统计)", 0.95
     trunc = gate.get("truncated") or []
@@ -113,7 +113,7 @@ def _detail_conf(sample_n: int, gate: Mapping[str, Any], *, is_stats: bool = Fal
         return f"中置信(样本{sample_n}条)", 0.85
     if trunc and sample_n > 0:
         lbl, f, t = trunc[0]
-        return f"样本观察({f}/{t}条，建议--max-pages 5)", 0.68
+        return f"样本观察({f}/{t}条，可扩样复核)", 0.68
     if sample_n > 0:
         return f"样本观察(样本{sample_n}条)", 0.72
     return "线索观察(待补采)", 0.60
@@ -216,7 +216,7 @@ def _apply_conclusions(
             extra_bits.append(consolidated_limit_note)
         if gate["small_truncated"]:
             lbl, f, t = gate["truncated"][0]
-            gate_txt = f"采样边界提示：{lbl}当前仅采集 {f}/{t} 条，明细级规律标注为「样本观察」，如需全量统计请使用 --max-pages 5 或更高预算。"
+            gate_txt = f"采样边界提示：{lbl}当前仅采集 {f}/{t} 条，明细级规律标注为「样本观察」，如需全量统计可扩大分页采样范围复核。"
             if "采样边界提示" not in str(caliber.get("limit") or ""):
                 extra_bits.append(gate_txt)
         if extra_bits:
@@ -237,7 +237,7 @@ def _extract_findings(report: Mapping[str, Any]) -> List[Dict[str, Any]]:
         conf, cs = _detail_conf(len(res_m), gate, is_stats=True)
         dims = "、".join(str(r.get("signal_domain") or r.get("dimension") or "-") for r in res_m[:4])
         out.append(_mk(
-            "核心发现", conf, cs, "L3多域扩张信号共振",
+            "核心发现", conf, cs, "多域扩张信号共振",
             f"{fk.get('resonance_level', f'命中 {len(res_m)} 信号域')}（涵盖：{dims}）",
             f"时间轴归集 {len(f.get('buying_window_timeline') or [])} 个关键窗口事件；采购需求与历史中标严格分列",
             "按共振强度优先安排大客户销售切入，注意区分，不宜直接将历史中标误读为采购预算",
@@ -248,7 +248,7 @@ def _extract_findings(report: Mapping[str, Any]) -> List[Dict[str, Any]]:
         a0 = angles[0]
         conf, cs = _detail_conf(len(angles), gate, is_stats=True)
         out.append(_mk(
-            "核心发现", conf, cs, "L3首选销售切入视角",
+            "核心发现", conf, cs, "首选商务切入视角",
             f"提炼 {len(angles)} 条场景化切入视角，首推「{a0.get('angle', '-')}」（{a0.get('trigger_basis', '-')}）",
             f"触发依据：{a0.get('trigger_basis', '-')}",
             str(a0.get("suggested_action") or "导入 CRM 跟进台账并针对对应业务部门发起首轮触达"),
@@ -261,7 +261,7 @@ def _extract_findings(report: Mapping[str, Any]) -> List[Dict[str, Any]]:
         top_s = active_subs[0] if active_subs else subs[0]
         conf, cs = _detail_conf(len(subs), gate, is_l4=True)
         out.append(_mk(
-            "高关注" if tot_planned > 0 else "核心发现", conf, cs, "L4子公司拟建项目与标讯穿透",
+            "高关注" if tot_planned > 0 else "核心发现", conf, cs, "子公司拟建项目与标讯核查",
             f"穿透 {len(subs)} 家子公司，命中 {len(active_subs)} 家标讯/拟建活跃主体（共 {tot_planned} 条拟建项目；首家 {top_s.get('name')} 标讯 {top_s.get('bid_total', 0)} 条、拟建 {top_s.get('planned_total', 0)} 条）",
             "通过子公司拟建项目与高新资质穿透提前锁定集团采购预算节点",
             "优先围绕有拟建项目的子公司切入前置技术对接，并同步向集团采购中心报备",

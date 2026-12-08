@@ -125,17 +125,17 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
     ]
     if kpis.get("resonance_level"):
         ov_rows.append([
-            "L3 信号共振结论",
+            "信号共振结论",
             str(kpis.get("resonance_level")),
             "时间线事件 / 切入视角",
             f"活跃事件 {kpis.get('timeline_events', 0)} 条 ｜ 切入视角 {kpis.get('entry_angle_count', 0)} 项",
         ])
     if deep_probe_enabled and forensics:
         ov_rows.append([
-            "L4 重点子公司穿透",
+            "重点子公司核查",
             f"已穿透 {kpis.get('probed_subsidiaries', len(forensics.get('subsidiary_probes') or []))} 家重点主体",
             "子公司拟建项目命中",
-            f"{kpis.get('subsidiary_planned_hits', 0)} 条（详见 L4 子公司穿透 Sheet）",
+            f"{kpis.get('subsidiary_planned_hits', 0)} 条（详见「子公司标讯与高新核查」工作表）",
         ])
     if hygiene.get("summary_text"):
         ov_rows.append([
@@ -170,7 +170,7 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
     e_rows = [[x.get("维度"), x.get("事实"), x.get("限制")] for x in (model.get("expansion_signals") or [])]
     r = _table(ws3, r, ["信号域", "公开事实摘要", "核验边界"], e_rows, [22, 54, 42], wrap_cols={2, 3})
     if forensics.get("resonance_matrix"):
-        ws3.cell(r, 1, "二、L3 多信号 Trigger Event 共振矩阵").font = _SEC_FONT
+        ws3.cell(r, 1, "二、多信号共振矩阵").font = _SEC_FONT
         r += 1
         rm_rows = [[x.get("signal_domain"), x.get("hit_status"), x.get("evidence"), x.get("boundary")] for x in (forensics.get("resonance_matrix") or [])]
         r = _table(ws3, r, ["信号域", "命中状态", "清洗后事实证据", "反幻觉口径边界"], rm_rows, [24, 18, 48, 40], wrap_cols={3, 4}, center_cols={2})
@@ -188,7 +188,7 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
     s_rows = [[k, v, "须人工复核正文及司法涉诉后再授信" if "负" in k else "公开分类计数"] for k, v in (model.get("sentiment") or {}).items()]
     r = _table(ws4, r, ["舆情情感分类", "统计计数", "风控建议"], s_rows, [24, 18, 54], wrap_cols={3}, center_cols={2})
     if forensics.get("entry_angles"):
-        ws4.cell(r, 1, "二、客观销售切入视角映射（L3）").font = _SEC_FONT
+        ws4.cell(r, 1, "二、客观商务切入视角映射").font = _SEC_FONT
         r += 1
         ea_rows = [[x.get("angle"), x.get("trigger_basis"), x.get("suggested_action"), x.get("non_fabrication_guard")] for x in (forensics.get("entry_angles") or [])]
         _table(ws4, r, ["切入视角", "触发证据", "建议验证动作", "合规防线"], ea_rows, [24, 34, 42, 32], wrap_cols={2, 3, 4})
@@ -206,10 +206,10 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
 
     # L4 sheet strictly omitted when deep_probe_enabled is False (Zero Empty Shell)
     if deep_probe_enabled and forensics:
-        ws6 = wb.create_sheet("子公司标讯与高新穿透(L4)")
+        ws6 = wb.create_sheet("子公司标讯与高新核查")
         r = _banner(
             ws6, 7,
-            f"{model['subject_name']} · 重点子公司标讯、拟建项目与高新资质穿透（L4）",
+            f"{model['subject_name']} · 重点子公司标讯、拟建项目与高新资质核查",
             "招采与资质专项穿透结果，拟建公示不等同已正式发标。",
         )
         sub_probes = list(forensics.get("subsidiary_probes") or [])
@@ -231,7 +231,7 @@ def build_bizopp_workbook(payload: Mapping[str, Any], output_path: str | pathlib
                 center_cols={2, 3, 4, 5},
             )
         else:
-            ws6.cell(r, 1, f"已执行 L4 子公司深度穿透（探测 {kpis.get('probed_subsidiaries', 0)} 家主体），暂未检出标讯/拟建项目或高新资质命中。").font = _MUTED_FONT
+            ws6.cell(r, 1, f"已执行子公司关联核查（核查 {kpis.get('probed_subsidiaries', 0)} 家主体），暂未检出标讯/拟建项目或高新资质命中。").font = _MUTED_FONT
         ws6.freeze_panes = "A5"
 
     out = pathlib.Path(output_path)
