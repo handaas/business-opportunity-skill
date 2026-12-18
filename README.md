@@ -23,7 +23,7 @@
    按当前环境规范安装到实际包含 SKILL.md 的目录；保留已有配置，不默认全局注册。
 2. 使用旷湖 SKILL 平台在线 MCP：按本 README「运行环境与接入说明」配置所需多域地址变量（ENTERPRISE_MCP_URL、ENTERPRISE_OPERATION_MCP_URL、ENTERPRISE_RISK_MCP_URL、BIDDING_MCP_URL、NEWS_MCP_URL、CLOUDMIGRATION_MCP_URL、RECRUITMENT_MCP_URL；平台返回地址优先）；不部署本地 MCP，不索要 INTEGRATOR_ID / SECRET_ID / SECRET_KEY。
 3. 将下方提供的完整 BUSINESS_OPPORTUNITY_MCP_TOKEN 仅作为本 Skill 专属环境变量 BUSINESS_OPPORTUNITY_MCP_TOKEN 注入运行 Python 的进程（支持各域独立 Token 覆盖），不要配置或复用其他共享或跨 Skill 令牌变量；环境变量必须真正到达该进程，原样保留逗号等字符，不拆分、不解码、不放进 URL、不手动加 Bearer，不写入仓库、README、SKILL.md、示例配置、报告或终端历史，也不回显 Token 或原始鉴权错误。
-4. 按本指引正式执行真实查询：使用 collect_data.py --build 按业务场景生成 离线交互 HTML 看板、Word 专报（.docx）、Excel 台账（.xlsx）、结构化 data.json，并通过 verify_gate.py 完成交付质量验收。安装依赖后在 Skill 目录运行 scripts/install_charts.py 校验离线 ECharts 5.5.0（隔离网络可用 --from-dir 指定本地资源目录），生成离线图表需要 Node.js，Word 高清图谱嵌入需本机可用 Chromium / Chrome / Edge。
+4. 按本指引正式执行真实查询：使用 collect_data.py --build 按业务场景生成 离线交互 HTML 看板、Word 专报（.docx）、Excel 台账（.xlsx）、结构化 data.json，并通过 verify_gate.py 完成交付质量验收。安装依赖后在 Skill 目录运行 scripts/install_charts.py 校验离线 ECharts（隔离网络可用 --from-dir 指定本地资源目录），生成离线图表需要 Node.js，Word 高清图谱嵌入需本机可用 Chromium / Chrome / Edge。
 5. 仅返回脱敏结果：安装目录、服务连接与工具元数据状态、真实查询数据范围与交付文件路径；缺少地址或 Token 时明确指出缺失项。
 
 BUSINESS_OPPORTUNITY_MCP_TOKEN：<在此粘贴本人在旷湖 SKILL 平台获取的 business-opportunity-skill 专属完整 Token>
@@ -46,13 +46,13 @@ export RECRUITMENT_MCP_URL="https://mcp.handaas.com/recruiting/recruiting_bigdat
 export BUSINESS_OPPORTUNITY_MCP_TOKEN="<你的专属令牌>"
 ```
 
-独立检出时从 Skill 根目录运行同一组命令，路径去掉前面的 `business-opportunity-skill/` 前缀即可。隔离网络可用 `python3 scripts/install_charts.py --from-dir <本地图表资源目录>` 校验并安装 ECharts 5.5.0 及许可证；图表生成和成品查看均支持离线。
+独立检出时从 Skill 根目录运行同一组命令，路径去掉前面的 `business-opportunity-skill/` 前缀即可。隔离网络可用 `python3 scripts/install_charts.py --from-dir <本地图表资源目录>` 校验并安装 ECharts 及许可证；图表生成和成品查看均支持离线。
 
 > **令牌安全提示**：专属 `BUSINESS_OPPORTUNITY_MCP_TOKEN`（及按需配置的各域 `*_MCP_TOKEN`）由你妥善保管，仅通过受控环境变量或客户端密钥设置注入，**切勿提交到 Git 代码仓库、写入 URL、日志或对话记录中**；如发生泄露请立即轮换。
 
 ## 运行环境与接入说明
 
-- **运行依赖**：Python 3.10+（核心依赖见 [requirements.txt](requirements.txt)）；Node.js（推荐当前 LTS，用于本地 ECharts 5.5.0 静态 SVG 预渲染及 HTML 内联脚本校验；查看已生成成品无需 Node.js）；Word 专报依赖 `python-docx` 与 `Pillow`（本地生成 A4 场景封面插图），2x 高清图表通过 Playwright Chromium 或本机 Chrome / Edge 确定性软件渲染；若尚未安装浏览器，可执行 `python3 -m playwright install chromium`。
+- **运行依赖**：Python 3.10+（核心依赖见 [requirements.txt](requirements.txt)）；Node.js（推荐当前 LTS，用于本地 ECharts 静态 SVG 预渲染及 HTML 内联脚本校验；查看已生成成品无需 Node.js）；Word 专报依赖 `python-docx` 与 `Pillow`（本地生成 A4 场景封面插图），2x 高清图表通过 Playwright Chromium 或本机 Chrome / Edge 确定性软件渲染；若尚未安装浏览器，可执行 `python3 -m playwright install chromium`。
 - **多域远程在线接入（推荐）**：本融合 Skill 通过 `scripts/multi_mcp_client.py` 并行直连 7 个业务域 MCP 服务：工商与股权（`ENTERPRISE_MCP_URL`）、企业经营（`ENTERPRISE_OPERATION_MCP_URL`）、企业风险（`ENTERPRISE_RISK_MCP_URL`）、招投标（`BIDDING_MCP_URL`）、企业舆情（`NEWS_MCP_URL`）、上云资产（`CLOUDMIGRATION_MCP_URL`）、招聘用工（`RECRUITMENT_MCP_URL`）。统一通过 `BUSINESS_OPPORTUNITY_MCP_TOKEN` 提供专属令牌（也支持按域单独设置对应 `*_MCP_TOKEN` 覆盖），且客户端直接读取进程环境变量。
 - **本地 STDIO 联调（可选）**：未配置对应域的远程 URL 时，通过 `scripts/mcp_server_wrapper.py` 自动拉起同级 `handaas-mcp-server` 下对应服务，网关凭据仅留在服务端 `.env` 中；可使用 `MultiMcpClient` 逐域检查 `list_tools` 元数据。
 - **查询边界与质量口径**：传入 `--dry-run` 仅使用离线样例验证链路、不消耗接口额度；省略 `--dry-run` 且连接配置就绪时将发起真实业务查询。所有示例命令中的 `output/` 路径均为本机输出目录，不包含在远端 Git 仓库中；`data.json` 在 `data_source.quality_report` 中分列章节覆盖率（`section_coverage_pct`）、各范围明细覆盖（`detail_coverage`）与字段完整率（`field_completeness`），并在 `data_source.call_usage` 记录调用统计与 `BILLING_UNKNOWN` 保护状态；分页与断点环境变量支持 `HANDAAS_TAIL_PAGES`（0–10，调整满足条件时的尾页补采上限）、`HANDAAS_STRATIFIED_PAGES=1`（超百页大样本场景按位置分段抽样）、`HANDAAS_CHECKPOINT_BATCH`（同自然日同条件复用已校验分页断点，存放在本机 `output/.page-checkpoints/`）。
@@ -84,10 +84,10 @@ python3 business-opportunity-skill/scripts/collect_data.py \
 ```bash
 python3 business-opportunity-skill/scripts/collect_data.py \
   --enterprise "深圳市大疆创新科技有限公司" \
-  --output-dir business-opportunity-skill/output/v2/bizopp_dji \
+  --output-dir business-opportunity-skill/output/bizopp_dji \
   --build
 
-python3 business-opportunity-skill/scripts/verify_gate.py business-opportunity-skill/output/v2/bizopp_dji
+python3 business-opportunity-skill/scripts/verify_gate.py business-opportunity-skill/output/bizopp_dji
 ```
 
 ### 3. 多客户商机排序与信用核查（`batch_leads`）
@@ -96,17 +96,17 @@ python3 business-opportunity-skill/scripts/verify_gate.py business-opportunity-s
 python3 business-opportunity-skill/scripts/collect_data.py \
   --mode batch_leads \
   --enterprises "深圳市大疆创新科技有限公司,科大讯飞股份有限公司,杭州海康威视数字技术股份有限公司" \
-  --output-dir business-opportunity-skill/output/v2/bizopp_batch_robotics_ai \
+  --output-dir business-opportunity-skill/output/bizopp_batch_robotics_ai \
   --build
 
-python3 business-opportunity-skill/scripts/verify_gate.py business-opportunity-skill/output/v2/bizopp_batch_robotics_ai
+python3 business-opportunity-skill/scripts/verify_gate.py business-opportunity-skill/output/bizopp_batch_robotics_ai
 ```
 
-## V3 按模式交付物清单
+## 按模式交付物清单
 
 **HTML 阅读顺序**　单家企业先列公开拟建项目与本次查阅的采购公告，再按项目进展和资格要求组织跟进清单。累计司法披露与近期事项分开列明，避免将历史记录写成当前风险。批量客户排序沿用该场景的文件清单。
 
-所有模式均不再产出独立 `.md` 或 `.pdf` 文件，且全部交付物均经 `verify_gate.py` 校验 V3 文件组合和报告内容验收（含模式文件矩阵、Word 报告封面/字体/洞察/两个附录/防泄露，及单企业 HTML 内联 JS `node --check` 语法校验）：
+所有模式均不再产出独立 `.md` 或 `.pdf` 文件，且全部交付物均经 `verify_gate.py` 校验文件组合与报告内容验收（含模式文件矩阵、Word 报告封面/字体/洞察/两个附录/防泄露，及单企业 HTML 内联 JS `node --check` 语法校验）：
 
 - **单企业模式（`enterprise`）**：
   - `B2B商机信号交互看板_<主体>.html`：离线交互式看板（4 幅内嵌 SVG 图表、场景摘要、关键数字和「数据洞察」、风险双轨卡片、CRM 筛选、浏览器 A4 打印及文末直接展开的两个附录）。
@@ -127,19 +127,19 @@ business-opportunity-skill/
 ├── agents/openai.yaml             # 智能体元数据定义
 ├── assets/config.example.json     # 脱敏示例配置
 ├── references/
-│   ├── deliverable-spec.md        # 交付物规范与数据口径（V3 终版）
+│   ├── deliverable-spec.md        # 交付物规范与数据口径
 │   ├── dimension-matrix.md        # 维度矩阵
 │   └── evidence-scoring.md        # 证据评分模型
 └── scripts/
     ├── collect_data.py            # 数据采集、清洗、建模与 data.json 生成
-    ├── build_deliverables.py      # 按 V3 场景清单离线编译交付物
-    ├── verify_gate.py             # V3 交付物结构、图文、零截断与防泄露门禁
-    ├── install_charts.py          # 离线 ECharts 5.5.0 校验与安装
+    ├── build_deliverables.py      # 按场景清单离线编译交付物
+    ├── verify_gate.py             # 交付物结构、图文、零截断与防泄露门禁
+    ├── install_charts.py          # 离线 ECharts 校验与安装
     ├── multi_mcp_client.py        # 多域 MCP 并行直连客户端
     └── mcp_server_wrapper.py      # 本地 STDIO 服务安全启动器
 ```
 
 - [使用流程、意图路由与执行契约（SKILL.md）](SKILL.md)
-- [`business-opportunity-skill` 交付物规范与数据口径（V3 终版）](references/deliverable-spec.md)
+- [`business-opportunity-skill` 交付物规范与数据口径](references/deliverable-spec.md)
 - [维度矩阵](references/dimension-matrix.md)
 - [证据评分模型](references/evidence-scoring.md)
