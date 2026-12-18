@@ -12,6 +12,8 @@ import pathlib
 import sys
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from mcp_server_wrapper import local_stdio_env
+
 
 _SERVER_MAP = {
     "bidding": ("BIDDING", "bidding-mcp-server"),
@@ -242,13 +244,18 @@ class _SiblingClient:
             if conn["mode"] == "remote":
                 import httpx
                 from mcp.client.streamable_http import streamable_http_client
+                try:
+                    from multi_mcp_client import _make_sse_safe_http_client
+                except Exception:
+                    _make_sse_safe_http_client = None
 
                 headers: Dict[str, str] = {}
                 tok = conn.get("token", "")
                 if tok and "token=" not in conn["url"]:
                     headers["Authorization"] = f"Bearer {tok}"
+                http_factory = _make_sse_safe_http_client or (lambda hm, **kw: hm.AsyncClient(**kw))
                 hc = await self._stack.enter_async_context(
-                    httpx.AsyncClient(headers=headers, timeout=httpx.Timeout(60, read=120), follow_redirects=True)
+                    http_factory(httpx, headers=headers, timeout=httpx.Timeout(60, read=120), follow_redirects=True)
                 )
                 streams = await self._stack.enter_async_context(streamable_http_client(url=conn["url"], http_client=hc))
                 r, w, *_ = streams
@@ -257,8 +264,8 @@ class _SiblingClient:
 
                 spath = pathlib.Path(conn["server_path"])
                 cwd = str(spath.resolve().parents[1])
-                wrapper = str(pathlib.Path(__file__).resolve().parents[2] / "assets" / "mcp_server_wrapper.py")
-                params = StdioServerParameters(command=_sys_exec(), args=[wrapper, str(spath)], env=None, cwd=cwd)
+                wrapper = str(pathlib.Path(__file__).resolve().parent / "mcp_server_wrapper.py")
+                params = StdioServerParameters(command=_sys_exec(), args=[wrapper, str(spath)], env=local_stdio_env(), cwd=cwd)
                 streams = await self._stack.enter_async_context(stdio_client(params))
                 r, w, *_ = streams
             session = await self._stack.enter_async_context(ClientSession(r, w))
@@ -325,7 +332,7 @@ async def _probe_async(enterprise: str, investments: Sequence[Mapping[str, Any]]
                 cli.call("qualification", "qualification_bigdata_hitech_enterprise_cert", {"matchKeyword": nm, "keywordType": "name", "pageIndex": 1, "pageSize": 10}),
             )
             if _is_err(bid_res) and _is_err(plan_res) and _is_err(hi_res):
-                errors.append(f"{nm}: 跨MCP探测失败")
+                errors.append(f"{nm}: 关联标讯与资质查询失败")
 
             bid_rows = _first_list(bid_res) if not _is_err(bid_res) else []
             plan_rows = _first_list(plan_res) if not _is_err(plan_res) else []
@@ -336,9 +343,22 @@ async def _probe_async(enterprise: str, investments: Sequence[Mapping[str, Any]]
             hi_total = _total_of(hi_res, len(hi_rows)) if not _is_err(hi_res) else 0
 
             latest_plan = "-"
-            if plan_rows:
-                p0 = plan_rows[0]
-                latest_plan = _text(p0.get("projectName") or p0.get("title") or p0.get("name"), limit=64) or "-"
+            planned_samples: List[Dict[str, str]] = []
+            for p_item in plan_rows[:3]:
+                if not isinstance(p_item, Mapping):
+                    continue
+                p_title = _text(
+                    p_item.get("ppTitle") or p_item.get("projectName") or p_item.get("title") or p_item.get("name"),
+                    limit=72,
+                )
+                p_time = _text(p_item.get("ppApprovalTime") or p_item.get("ppPublishTime") or p_item.get("publishDate"), limit=16)
+                reg_obj = p_item.get("ppRegion") if isinstance(p_item.get("ppRegion"), Mapping) else {}
+                p_reg = _text(reg_obj.get("city") or reg_obj.get("province") or p_item.get("region"), limit=20)
+                if p_title:
+                    planned_samples.append({"title": p_title, "date": p_time or "-", "region": p_reg or "-"})
+            if planned_samples:
+                p0 = planned_samples[0]
+                latest_plan = f"{p0['title']}（{p0['date']}）" if p0["date"] != "-" else p0["title"]
             hitech_label = f"命中高新资质({hi_total}条)" if hi_total > 0 else "未检出高新记录"
 
             signals: List[str] = []
@@ -355,8 +375,10 @@ async def _probe_async(enterprise: str, investments: Sequence[Mapping[str, Any]]
                 "status": t["status"],
                 "bid_total": bid_total,
                 "planned_total": plan_total,
+                "hitech_count": hi_total,
                 "hitech_status": hitech_label,
                 "latest_planned_project": latest_plan,
+                "planned_samples": planned_samples,
                 "signal_summary": "、".join(signals) or "暂无标讯/拟建/高新公开命中",
                 "has_active_signal": bool(plan_total > 0 or bid_total > 0 or hi_total > 0),
             }

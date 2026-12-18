@@ -167,10 +167,11 @@ def clean_bizopp_data(data: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str
     if op:
         out["operation"] = op
 
-    # 3. Bidding lists (procurement, win stats, bidding_list)
+    # 3. Bidding & planned project lists (procurement, win stats, bidding_list, planned_projects)
     bid = dict(out.get("bidding") or {}) if isinstance(out.get("bidding"), Mapping) else {}
     for field, ds, keys in (
-        ("bidding_list", "招投标明细", ("biddingId", "id", "title", "publishTime")),
+        ("bidding_list", "招投标明细", ("biddingId", "id", "title", "publishDate", "publishTime")),
+        ("planned_projects", "拟建项目明细", ("ppId", "ppTitle", "ppApprovalTime")),
         ("procurement_products", "采购品类统计", ("subjectMatter", "name")),
         ("procurement_areas", "采购区域统计", ("area", "region")),
         ("win_subjects", "中标标的统计", ("subjectMatter", "name")),
@@ -181,12 +182,55 @@ def clean_bizopp_data(data: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str
         if isinstance(bid.get(field), list):
             cleaned, aud = _clean_list(
                 bid[field], dataset=ds, key_fields=keys,
-                date_fields=("publishTime", "pubTime", "publishDate"),
+                date_fields=("publishTime", "pubTime", "publishDate", "ppApprovalTime", "ppPublishTime"),
                 amount_fields=("projectAmount", "amount", "winningAmount"),
                 ratio_fields=("percent", "ratio"),
             )
             bid[field] = cleaned
             audits.append(aud)
+    if isinstance(bid.get("bidding_list"), list):
+        ent_name = str(((out.get("enterprise") or {}).get("base") or {}).get("企业名称") or (out.get("_meta") or {}).get("enterprise") or "")
+        # Derive a short core token (e.g., 大疆 / 科大讯飞 / 海康威视) to spot third-party brand-mention inquiries
+        core_tok = ent_name
+        for suf in ("数字技术股份有限公司", "创新科技有限公司", "股份有限公司", "有限责任公司", "科技有限公司", "有限公司"):
+            if core_tok.endswith(suf) and len(core_tok) > len(suf) + 1:
+                core_tok = core_tok[: -len(suf)]
+                break
+        for pre in ("深圳市", "杭州市", "广州市", "上海市", "北京市", "合肥市", "杭州", "深圳"):
+            if core_tok.startswith(pre) and len(core_tok) > len(pre) + 1:
+                core_tok = core_tok[len(pre):]
+                break
+
+        def _is_third_party_brand_noise(rec: Mapping[str, Any]) -> bool:
+            title = str(rec.get("title") or "").strip()
+            if not title:
+                return False
+            # Asset disposal / third-party "XX关于...询价单" without enterprise core name in title
+            if "资产转让公告" in title and (not core_tok or core_tok not in title):
+                return True
+            if "询价单" in title and "关于" in title and (not core_tok or core_tok not in title):
+                return True
+            if re.match(r"^[\u4e00-\u9fa5]{2,14}(?:山庄|酒店|学校|中学|小学|医院|局|委|厅|光伏|电厂|矿业)", title) and (not core_tok or core_tok not in title):
+                return True
+            return False
+
+        buyer_clean: List[Any] = []
+        noise_isolated = 0
+        for b in bid["bidding_list"]:
+            if not isinstance(b, Mapping):
+                continue
+            role = str(b.get("role") or "")
+            if any(tag in role for tag in ("招标", "采购")):
+                if _is_third_party_brand_noise(b):
+                    noise_isolated += 1
+                else:
+                    buyer_clean.append(b)
+        bid["buyer_bids"] = buyer_clean
+        bid["buyer_noise_isolated"] = noise_isolated
+        bid["supplier_bids"] = [
+            b for b in bid["bidding_list"]
+            if isinstance(b, Mapping) and any(tag in str(b.get("role") or "") for tag in ("中标", "候选", "供应"))
+        ]
     if bid:
         out["bidding"] = bid
 
@@ -199,9 +243,16 @@ def clean_bizopp_data(data: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str
     if news:
         out["news"] = news
 
-    # 5. Recruitment duplicate-window check (non-mutating hygiene note)
+    # 5. Recruitment duplicate-window check + buyer noise quarantine note (non-mutating hygiene notes)
     rec = out.get("recruitment") if isinstance(out.get("recruitment"), Mapping) else {}
     extra_anomalies: List[Dict[str, str]] = []
+    buyer_noise = int((out.get("bidding") or {}).get("buyer_noise_isolated") or 0) if isinstance(out.get("bidding"), Mapping) else 0
+    if buyer_noise > 0:
+        extra_anomalies.append({
+            "dataset": "买方招标样本",
+            "item": "第三方品牌词误召回",
+            "issue": f"已拦截隔离 {buyer_noise} 条疑似第三方品牌词误召回的询价/资产转让公告，保障买方招标清单纯度",
+        })
     if rec:
         c_val, l3_val = rec.get("current"), rec.get("last_3m")
         if c_val is not None and l3_val is not None and str(c_val) == str(l3_val):

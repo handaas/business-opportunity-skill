@@ -227,22 +227,123 @@ def _apply_conclusions(
 
 def _extract_findings(report: Mapping[str, Any]) -> List[Dict[str, Any]]:
     core = report.get("core_analysis") or {}
-    f = core.get("bizopp_forensics") or {}
-    fk = f.get("summary_kpis") or {}
     gate = _pagination_gate(report)
     out: List[Dict[str, Any]] = []
 
+    # Support Batch Multi-Account Lead Scoring mode
+    batch = core.get("batch_leads") if isinstance(core.get("batch_leads"), Mapping) else None
+    if batch and batch.get("ranked_accounts"):
+        ranked = list(batch.get("ranked_accounts") or [])
+        highest_score = ranked[0].get("final_score")
+        leaders = "、".join(a["enterprise"] for a in ranked if a.get("final_score") == highest_score and a.get("enterprise"))
+        p0_list = [a for a in ranked if str(a.get("priority_tier") or "").startswith("P0")]
+        p1_list = [a for a in ranked if str(a.get("priority_tier") or "").startswith("P1")]
+        p2_list = [a for a in ranked if str(a.get("priority_tier") or "").startswith("P2")]
+        conf, cs = _detail_conf(len(ranked), gate, is_l4=True)
+        out.append(_mk(
+            "高关注", conf, cs, "多客户商机优先级排序结论",
+            f"评估 {len(ranked)} 家目标客户：优先跟进 {len(p0_list)} 家、重点跟进 {len(p1_list)} 家、常规跟进或暂缓 {len(p2_list)} 家；最高综合得分为 {highest_score} 分，对应客户为{leaders}",
+            f"四维增长信号（招采拟建×人才扩张×云资产投入×融资与公开榜单）叠加当前存续及近12个月信用风险调整后排序",
+            "按最新采购计划、发包节点及授信核查结果安排跟进",
+        ))
+        # Credit-gate differentiation finding
+        severe = [a["enterprise"] for a in ranked if int(a.get("severe_redline_count") or 0) > 0]
+        recent_execution = [a["enterprise"] for a in ranked if int(a.get("current_enforcement_count") or 0) > 0]
+        hist_only = [a["enterprise"] for a in ranked if a["enterprise"] not in recent_execution and int(a.get("historical_enforcement_count") or 0) > 0]
+        out.append(_mk(
+            "高关注" if severe or recent_execution or any(a.get("current_high_risks") for a in ranked) else "核心发现", conf, cs, "当前信用风险与较早记录",
+            (
+                f"已查公开记录覆盖 {len(ranked)} 家客户。"
+                + (f"{'、'.join(severe)}有当前重大信用风险。" if severe else "已查记录未见当前重大信用风险。")
+                + (f"{'、'.join(recent_execution)}有近12个月新增执行记录。" if recent_execution else "已查记录未见近12个月新增执行。")
+            ),
+            f"当前存续及近12个月新增风险与此前记录分列（{'、'.join(hist_only) + '执行记录均早于近12个月统计期' if hist_only else '各主体历史与近期风险均已逐项分离'}）",
+            "对存在重大信用风险的企业暂缓跟进。签约前核验近期执行的当前状态，并复核授信条件",
+        ))
+        # Planned project golden entry window across accounts
+        tot_planned = sum(int(a.get("planned_total") or 0) for a in ranked)
+        top_plan_acc = max(ranked, key=lambda x: int(x.get("planned_total") or 0))
+        if tot_planned > 0:
+            out.append(_mk(
+                "核心发现", conf, cs, "拟建项目与前置采购窗口聚合",
+                f"三家主体母体合计检出 {tot_planned} 条公开拟建项目，其中「{top_plan_acc.get('enterprise')}」独占 {top_plan_acc.get('planned_total', 0)} 条，并列示重点子公司的拟建技改项目",
+                f"代表性拟建线索：{top_plan_acc.get('top_planned_project', '-')}",
+                "按「拟建备案→技术方案交流→招标入围」三段式推进大客户前置卡位，避免等到公开挂网再被动陪标",
+            ))
+        return out
+
+    f = core.get("bizopp_forensics") or {}
+    fk = f.get("summary_kpis") or {}
+
+    # 1. Dual-track Risk Credit Guard (Anti-Fake-Opportunity)
+    dual = report.get("risk_dual_track") or f.get("risk_dual_track") or {}
+    if isinstance(dual, Mapping) and dual.get("verdict"):
+        cur_items = list(dual.get("current_items") or [])
+        hist_items = list(dual.get("historical_items") or [])
+        cur_high = [x for x in cur_items if isinstance(x, Mapping) and x.get("severity") == "high"]
+        conf, cs = _detail_conf(max(1, len(cur_items) + len(hist_items)), gate, is_stats=True)
+        if cur_high:
+            lbls = "；".join(str(x.get("label") or "") for x in cur_high[:2])
+            out.append(_mk(
+                "高关注", conf, cs, "信用风险核查",
+                f"无当前失信/限高/经营异常红线，但检出近12月高关注风险 {len(cur_high)} 项（{lbls}）；另有 {len(hist_items)} 项12个月前历史记录仅作背景参考",
+                f"时间切分点 {dual.get('cutoff_date', '-')}；当前/近12月风险 {len(cur_items)} 项 vs 历史已结 {len(hist_items)} 项",
+                "投入重度商务与账期授信前优先核验近12月执行案标的金额及结案状态，历史陈案不作为否决依据",
+            ))
+        else:
+            out.append(_mk(
+                "核心发现", conf, cs, "信用风险核查",
+                f"信用核查结论：{dual.get('verdict')}（近12月无失信/限高/行政处罚/经营异常红线，历史记录 {len(hist_items)} 项仅作背景参考）",
+                f"时间切分点 {dual.get('cutoff_date', '-')}；当前/近12月一般涉诉动态 {len(cur_items)} 项，历史已结 {len(hist_items)} 项",
+                "可登记客户信息，并联系采购部门核实拟建项目及招标计划",
+            ))
+
+    # 2. Parent Planned Projects + Buyer Bids
+    planned_top = list(f.get("planned_projects_top") or [])
+    buyer_top = list(f.get("buyer_bids_top") or [])
+    planned_tot = int(fk.get("planned_total") or len(planned_top))
+    if planned_tot > 0 or buyer_top:
+        conf, cs = _detail_conf(max(planned_tot, len(buyer_top)), gate, is_l4=True)
+        p0_txt = f"最新拟建「{planned_top[0]['title'][:36]}」（{planned_top[0]['date']}）" if planned_top else ""
+        b0_txt = f"买方招标样本 {len(buyer_top)} 条" if buyer_top else ""
+        detail_bits = "；".join(x for x in (p0_txt, b0_txt) if x)
+        out.append(_mk(
+            "高关注" if planned_tot > 0 else "核心发现", conf, cs, "母公司拟建项目与买方招标窗口",
+            f"母体直接检出拟建项目 {planned_tot} 条、买方公开招标样本 {len(buyer_top)} 条（{detail_bits or '采购侧需求明确'}）",
+            "母公司的拟建项目、采购招标和历史中标记录分别列示",
+            "优先围绕最新拟建项目与历史买方标段对接基建/信息/采购负责人，提前切入方案选型与入库评审",
+        ))
+
+    # 3. Subsidiary probes
+    subs = list(f.get("subsidiary_probes") or [])
+    if subs:
+        active_subs = [s for s in subs if isinstance(s, Mapping) and (int(s.get("bid_total") or 0) > 0 or int(s.get("planned_total") or 0) > 0 or s.get("hitech_count"))]
+        tot_planned = sum(int(s.get("planned_total") or 0) for s in subs if isinstance(s, Mapping))
+        top_s = active_subs[0] if active_subs else subs[0]
+        latest_sub_p = str(top_s.get("latest_planned_project") or "")
+        sub_p_note = f"；最新拟建「{latest_sub_p}」" if latest_sub_p and latest_sub_p != "-" else ""
+        conf, cs = _detail_conf(len(subs), gate, is_l4=True)
+        out.append(_mk(
+            "高关注" if tot_planned > 0 else "核心发现", conf, cs, "子公司拟建项目与标讯核查",
+            f"核查 {len(subs)} 家重点子公司，命中 {len(active_subs)} 家活跃主体，共 {tot_planned} 条拟建项目；"
+            f"首家 {top_s.get('name')} 标讯 {top_s.get('bid_total', 0)} 条、拟建 {top_s.get('planned_total', 0)} 条{sub_p_note}",
+            "通过子公司拟建项目与高新资质交叉核查延伸母体之外的增量项目线索",
+            "优先围绕有拟建项目的子公司切入前置技术对接，并同步向集团采购中心报备",
+        ))
+
+    # 4. Multi-domain resonance
     res_m = list(f.get("resonance_matrix") or [])
     if res_m:
         conf, cs = _detail_conf(len(res_m), gate, is_stats=True)
         dims = "、".join(str(r.get("signal_domain") or r.get("dimension") or "-") for r in res_m[:4])
         out.append(_mk(
-            "核心发现", conf, cs, "多域扩张信号共振",
+            "核心发现", conf, cs, "多类经营活动线索",
             f"{fk.get('resonance_level', f'命中 {len(res_m)} 信号域')}（涵盖：{dims}）",
             f"时间轴归集 {len(f.get('buying_window_timeline') or [])} 个关键窗口事件；采购需求与历史中标严格分列",
-            "按共振强度优先安排大客户销售切入，注意区分，不宜直接将历史中标误读为采购预算",
+            "按已查到的项目和采购线索安排跟进，分别核实企业作为采购方和供应方的记录",
         ))
 
+    # 5. Primary entry angle
     angles = list(f.get("entry_angles") or [])
     if angles:
         a0 = angles[0]
@@ -252,19 +353,6 @@ def _extract_findings(report: Mapping[str, Any]) -> List[Dict[str, Any]]:
             f"提炼 {len(angles)} 条场景化切入视角，首推「{a0.get('angle', '-')}」（{a0.get('trigger_basis', '-')}）",
             f"触发依据：{a0.get('trigger_basis', '-')}",
             str(a0.get("suggested_action") or "导入 CRM 跟进台账并针对对应业务部门发起首轮触达"),
-        ))
-
-    subs = list(f.get("subsidiary_probes") or [])
-    if subs:
-        active_subs = [s for s in subs if isinstance(s, Mapping) and (int(s.get("bid_total") or 0) > 0 or int(s.get("planned_total") or 0) > 0 or s.get("hitech_count"))]
-        tot_planned = sum(int(s.get("planned_total") or 0) for s in subs if isinstance(s, Mapping))
-        top_s = active_subs[0] if active_subs else subs[0]
-        conf, cs = _detail_conf(len(subs), gate, is_l4=True)
-        out.append(_mk(
-            "高关注" if tot_planned > 0 else "核心发现", conf, cs, "子公司拟建项目与标讯核查",
-            f"穿透 {len(subs)} 家子公司，命中 {len(active_subs)} 家标讯/拟建活跃主体（共 {tot_planned} 条拟建项目；首家 {top_s.get('name')} 标讯 {top_s.get('bid_total', 0)} 条、拟建 {top_s.get('planned_total', 0)} 条）",
-            "通过子公司拟建项目与高新资质穿透提前锁定集团采购预算节点",
-            "优先围绕有拟建项目的子公司切入前置技术对接，并同步向集团采购中心报备",
         ))
     return out
 

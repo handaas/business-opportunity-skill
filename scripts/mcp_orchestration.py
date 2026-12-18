@@ -25,8 +25,9 @@ import json
 import pathlib
 from typing import Any, Dict, List, Mapping, Optional
 
-from common import collect_detail_pages
+from common import adaptive_tail_pages, billing_unconfirmed, collect_detail_pages
 from multi_mcp_client import MultiMcpClient, MultiMcpError
+import risk_time_split as _rts
 
 # Live detail interfaces traversed against their upstream total. Only tools
 # whose input schema accepts pageIndex/pageSize AND that return a detail
@@ -35,8 +36,28 @@ from multi_mcp_client import MultiMcpClient, MultiMcpError
 #   key (from build_mcp_calls) -> safe interface label
 PAGED_DETAIL_TOOLS: Dict[str, str] = {
     "bid_info": "招投标标讯明细",
+    "bid_planned": "拟建项目明细",
     "op_rankings": "企业上榜榜单明细",
 }
+
+# Upstream pageSize caps strictly enforced before requesting any paged tool.
+UPSTREAM_PAGE_SIZE_CAPS: Dict[str, int] = {
+    "operation_insight_enterprise_rankings": 10,
+    "operation_insight_similar_projects": 10,
+    "bid_bigdata_bidding_info": 50,
+    "bid_bigdata_planned_projects": 50,
+}
+
+
+def _clamp_page_size(tool: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(args)
+    cap = UPSTREAM_PAGE_SIZE_CAPS.get(tool)
+    if cap is not None and "pageSize" in out:
+        try:
+            out["pageSize"] = max(1, min(int(out["pageSize"]), cap))
+        except (TypeError, ValueError):
+            out["pageSize"] = cap
+    return out
 
 # Detail-list interfaces that return resultList+total but whose tool input
 # schema accepts only ``keyword`` (no pageIndex/pageSize). They stay a single
@@ -47,11 +68,8 @@ SCHEMA_LIMITED_DETAIL: Dict[str, str] = {
     "ent_person": "主要人员明细",
 }
 
-# Default paid-detail budget: one page per detail interface. The page is used
-# both as the data page and as upstream-total discovery (never refetched), and
-# its total/remaining counts are disclosed via attach_pagination. Full
-# traversal requires an explicit positive max_pages budget from the caller.
-DEFAULT_DETAIL_MAX_PAGES = 1
+# The first detail page also discovers the upstream total.
+DEFAULT_DETAIL_MAX_PAGES = 5
 
 
 def _canonical_request_key(domain: str, tool: str, arguments: Mapping[str, Any]) -> str:
@@ -138,7 +156,10 @@ def _tool_errors(raw: Mapping[str, Any]) -> Dict[str, str]:
     for key, value in raw.items():
         if str(key).startswith("_"):
             continue
-        if _is_api_error(value):
+        pending = billing_unconfirmed(value)
+        if pending:
+            errors[str(key)] = pending["_error"]
+        elif _is_api_error(value):
             errors[str(key)] = "工具调用失败"
     return errors
 
@@ -259,18 +280,34 @@ def build_mcp_calls(
             "op_rankings",
             "operation",
             "operation_insight_enterprise_rankings",
-            {**mk_kw, "pageSize": 10},
+            _clamp_page_size("operation_insight_enterprise_rankings", {**mk_kw, "pageSize": 10}),
         ),
-        # --- bidding (招投标) ---
+        # --- bidding (招投标 + 拟建项目) ---
         ("bid_procurement", "bidding", "bid_bigdata_procurement_stats", mk_kw),
         ("bid_win_stats", "bidding", "bid_bigdata_bid_win_stats", mk_kw),
-        ("bid_info", "bidding", "bid_bigdata_bidding_info", {**mk_kw, "pageSize": 50}),
+        (
+            "bid_info",
+            "bidding",
+            "bid_bigdata_bidding_info",
+            _clamp_page_size("bid_bigdata_bidding_info", {**mk_kw, "pageSize": 50}),
+        ),
+        (
+            "bid_planned",
+            "bidding",
+            "bid_bigdata_planned_projects",
+            _clamp_page_size("bid_bigdata_planned_projects", {**mk_kw, "pageSize": 50}),
+        ),
         # --- news (舆情) ---
         ("news_stats", "news", "news_bigdata_news_stats", mk_kw),
         # --- cloudmigration (上云) ---
         ("cloud_assets", "cloudmigration", "cloudmigration_cloud_assets", mk_kw),
         # --- recruitment (招聘) ---
         ("rec_profile", "recruitment", "recruitment_employer_profile", mk_kw),
+        # --- risk (防伪商机信用双轨排查：当前/近12月 vs 历史已结) ---
+        ("risk_litigation", "risk", "risk_insight_litigation_risk_profile", mk_kw),
+        ("risk_penalties", "risk", "risk_insight_penalties", mk_kw),
+        ("risk_anomalies", "risk", "risk_insight_business_anomalies", mk_kw),
+        ("risk_restrictions", "risk", "risk_insight_consumption_restrictions", mk_kw),
     ]
 
 
@@ -308,6 +345,9 @@ async def resolve_enterprise(client: MultiMcpClient, keyword: str, *, call: Any 
         "enterprise_get_keyword_search",
         {"matchKeyword": keyword, "pageSize": 5},
     )
+    pending = billing_unconfirmed(fuzzy)
+    if pending:
+        raise ValueError(pending["_error"])
     candidates = [
         str(rec.get("name") or "").strip()
         for rec in _first_list(fuzzy)
@@ -348,14 +388,13 @@ async def _collect_live(
     """Connect to 6 MCP servers, resolve name, fan out all tool calls with
     bounded total-driven pagination for detail-list interfaces.
 
-    *detail_max_pages* is a paid-call budget per detail interface; the first
-    page doubles as total discovery and is never refetched. Default is the
-    module-level DEFAULT_DETAIL_MAX_PAGES (one page); full traversal requires
-    an explicit positive budget from the caller.
+    An explicit detail_max_pages is a hard per-interface cap. Without it,
+    the default budget can grow within the configured limit for a stable tail.
     """
     budget = detail_max_pages if detail_max_pages is not None else DEFAULT_DETAIL_MAX_PAGES
     if isinstance(budget, bool) or not isinstance(budget, int) or budget < 1:
-        raise ValueError("detail_max_pages 必须为正整数或 None（默认单页预算）")
+        raise ValueError("detail_max_pages 必须为正整数或 None")
+    tail_pages = adaptive_tail_pages() if detail_max_pages is None else 0
     loop = asyncio.get_running_loop()
     async with MultiMcpClient() as client:
 
@@ -392,7 +431,7 @@ async def _collect_live(
         plain = [c for c in calls if c[0] not in PAGED_DETAIL_TOOLS]
 
         needed: List[str] = []
-        for _k, domain, _t, _a in plain:
+        for _k, domain, _t, _a in calls:
             if domain not in needed:
                 needed.append(domain)
         await client.warmup(needed)
@@ -422,8 +461,11 @@ async def _collect_live(
             collected = await asyncio.to_thread(
                 collect_detail_pages,
                 _sync_call, tool, args,
-                get_rows=_first_list, get_total=_safe_total, is_error=_is_api_error,
+                get_rows=_first_list,
+                get_total=lambda payload: payload.get("total") if isinstance(payload, dict) else None,
+                is_error=_is_api_error,
                 max_pages=budget,
+                tail_pages=tail_pages,
             )
             raw[key] = collected
             pagination_payloads[label] = collected
@@ -466,19 +508,156 @@ def _metric_int(report: Mapping[str, Any], label: str) -> Optional[int]:
     return _int(v.replace(",", "").replace("万", "").replace("%", "")) if v else None
 
 
+def _build_dry_run_fixture(enterprise: str) -> Dict[str, Any]:
+    """Self-contained dry-run fixture for cold-start smoke tests when no reports_探迹/ cache exists."""
+    name = str(enterprise or "示例商机科技股份有限公司").strip() or "示例商机科技股份有限公司"
+    resolved_meta = {
+        "keyword": name,
+        "enterprise": name,
+        "resolved": True,
+        "reason": "离线演练样例（dry-run）",
+    }
+    base = {
+        "企业名称": name,
+        "统一社会信用代码": "91440300MA5DRYBIZ1",
+        "法定代表人": "张示例",
+        "企业类型": "股份有限公司（上市）",
+        "行业": "制造业/专用设备制造业/智能装备制造",
+        "注册资本": "人民币 5.00亿",
+        "实缴资本": "人民币 5.00亿",
+        "资本实缴率": "100.0%",
+        "成立日期": "2014-05-12",
+        "经营状态": "存续",
+        "注册地址": "广东省深圳市南山区高新技术产业园",
+        "经营范围": "智能感知设备、工业物联网平台与数字化制造系统研发、生产及销售。",
+    }
+    holders = [
+        {"name": "示例产业控股集团有限公司", "ratio": "42.50%", "amount": "2.125亿元"},
+        {"name": "深创智造股权投资基金（有限合伙）", "ratio": "15.80%", "amount": "7900万元"},
+    ]
+    investments = [
+        {"name": f"{name[:6]}智能制造（苏州）有限公司", "ratio": "100%", "regCapital": "8000万元"},
+        {"name": f"{name[:6]}数字云科技有限公司", "ratio": "80%", "regCapital": "3000万元"},
+    ]
+    operation = {
+        "scale": {"staff": "1000-4999人", "turnover": "10亿以上"},
+        "financing_count": 3,
+        "financing_list": [
+            {"financingSeries": "C轮", "financingTime": "2025-04-18", "financingAmount": "4.5亿元", "investorList": ["某产业资本"]},
+            {"financingSeries": "B轮", "financingTime": "2023-06-10", "financingAmount": "1.8亿元", "investorList": ["智造创新基金"]},
+            {"financingSeries": "A轮", "financingTime": "2021-03-22", "financingAmount": "6000万元", "investorList": ["启航创投"]},
+        ],
+        "trends": {
+            "isStaffExpandIn6Month": 1,
+            "isDiffAreaWinBidIn12Month": 1,
+            "qualificationIn12MonthList": ["国家高新技术企业", "专精特新小巨人"],
+        },
+        "rankings": [
+            {"rankingListName": "2025年中国智能制造百强榜（样例）", "rankingListYear": 2025, "rankingListLevel": "国家级", "rank": 38},
+        ],
+    }
+    bidding = {
+        "procurement_products": [
+            {"name": "工业云平台与算力服务", "count": 14},
+            {"name": "MES与质量追溯系统", "count": 9},
+            {"name": "自动化视觉检测设备", "count": 7},
+        ],
+        "procurement_areas": [{"area": "广东省", "count": 18}, {"area": "江苏省", "count": 12}],
+        "win_subjects": [{"name": "智能监测与自动化产线", "count": 46}],
+        "win_areas": [{"area": "广东省", "count": 20}, {"area": "江苏省", "count": 14}, {"area": "浙江省", "count": 12}],
+        "win_amounts": [
+            {"range": "100万~500万", "count": 22, "percent": 47.8},
+            {"range": "500万及以上", "count": 8, "percent": 17.4},
+        ],
+        "win_trends": [{"year": "2024", "count": 19}, {"year": "2025", "count": 27}],
+        "bidding_list": [
+            {"biddingId": "DRY-BIZ-1", "title": "华南智能制造基地MES及工业云采购招标公告（样例）", "role": "招标人", "publishTime": "2026-10-12"},
+            {"biddingId": "DRY-BIZ-2", "title": "华东新能源视觉检测设备中标公告（样例）", "role": "中标人", "publishTime": "2026-09-20"},
+        ],
+        "bidding_total": 76,
+        "buyer_bids": [{"biddingId": "DRY-BIZ-1", "title": "华南智能制造基地MES及工业云采购招标公告（样例）", "role": "招标人", "publishTime": "2026-10-12"}],
+        "supplier_bids": [{"biddingId": "DRY-BIZ-2", "title": "华东新能源视觉检测设备中标公告（样例）", "role": "中标人", "publishTime": "2026-09-20"}],
+        "planned_projects": [
+            {"projectName": "二期智能装备数字化产线扩建项目（样例）", "region": "广东省深圳市", "publishTime": "2026-08-18"},
+        ],
+        "planned_total": 3,
+    }
+    news = {
+        "sentiment": {"positive": 142, "neutral": 96, "negative": 4, "unknown": 2},
+        "sentiment_trend": [{"month": "2026-08", "positive": 24, "negative": 1}, {"month": "2026-09", "positive": 28, "negative": 0}],
+    }
+    cloudmigration = {
+        "effective_domain_num": 16,
+        "sub_domain_num": 38,
+        "cloud_server_num": "50-100台",
+        "cloud_level": "高消费潜力",
+        "cloud_servers": ["阿里云", "腾讯云"],
+        "has_cdn": 1,
+        "has_idc": 1,
+        "has_cloud_storage": 1,
+        "has_overseas": 0,
+        "cdn_servers": ["阿里云CDN"],
+    }
+    recruitment = {
+        "current": 92,
+        "last_3m": 78,
+        "last_3m_no": 64,
+        "avg_salary": 15200.0,
+        "welfare": ["五险一金", "年终奖", "股票期权", "带薪年假"],
+        "position_keywords": ["工业软件架构师", "MES实施顾问", "视觉算法工程师", "大客户销售"],
+        "business_keywords": ["智能制造", "工业互联网", "视觉质检"],
+        "cities_count": 5,
+        "cities_sample": ["深圳", "苏州", "上海", "武汉", "成都"],
+    }
+    risk_dual = _rts.analyze_risk_bundle_dual(
+        litigation_profile={"sxbzxTotal": 0, "bzxTotal": 0, "cpwsTotal": 3, "caKaitingTotal": 1},
+        penalties=[],
+        anomalies=[],
+        consumption_restrictions=[],
+    )
+    risk = {
+        "litigation_profile": {"sxbzxTotal": 0, "bzxTotal": 0, "cpwsTotal": 3, "caKaitingTotal": 1},
+        "penalties": [],
+        "penalties_total": 0,
+        "anomalies": [],
+        "anomalies_total": 0,
+        "consumption_restrictions": [],
+        "restrictions_total": 0,
+        "risk_dual_track": risk_dual,
+    }
+    return _wrap(
+        resolved_meta,
+        {},
+        "cache",
+        enterprise=name,
+        base=base,
+        holders=holders,
+        investments=investments,
+        persons=[],
+        operation=operation,
+        bidding=bidding,
+        news=news,
+        cloudmigration=cloudmigration,
+        recruitment=recruitment,
+        risk=risk,
+        risk_dual_track=risk_dual,
+    )
+
+
 def _collect_cache(skills_root: str, enterprise: str) -> Dict[str, Any]:
-    """Load atomic report JSONs from reports_探迹/ and normalize."""
+    """Load atomic report JSONs from reports_探迹/ or build a clean self-contained dry-run fixture."""
     root = pathlib.Path(skills_root)
     reports_dir = root / "reports_探迹"
     if not reports_dir.exists():
-        # fall back to each atomic skill's output/ sample
-        return normalize_reports({}, enterprise, resolved=False)
+        return _build_dry_run_fixture(enterprise)
     reports: Dict[str, Any] = {}
     for p in sorted(reports_dir.glob("*.json")):
         try:
             reports[p.stem] = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             pass
+    if not reports:
+        return _build_dry_run_fixture(enterprise)
     return normalize_reports(reports, enterprise)
 
 
@@ -489,6 +668,10 @@ def normalize_mcp(raw: Mapping[str, Any]) -> Dict[str, Any]:
     """Normalize live MCP results into the unified cross-analysis structure."""
     resolved = raw.get("_resolved") or {}
     errors = _tool_errors(raw)
+    pending_sources = sorted(
+        str(key) for key, value in raw.items()
+        if not str(key).startswith("_") and billing_unconfirmed(value)
+    )
 
     # --- enterprise ---
     base_raw = raw.get("ent_base") or {}
@@ -537,23 +720,32 @@ def normalize_mcp(raw: Mapping[str, Any]) -> Dict[str, Any]:
         "rankings": _first_list(raw.get("op_rankings")),
     }
 
-    # --- bidding (招投标) ---
+    # --- bidding (招投标 + 拟建项目，严格解耦采购统计与标讯明细) ---
     bp = raw.get("bid_procurement") or {}
     bw = raw.get("bid_win_stats") or {}
     bi_list = _first_list(raw.get("bid_info"))
-    # filter "查询数据为空"
-    if isinstance(bp, dict) and bp.get("text") == "查询数据为空":
-        procurement = {}
-        bidding_list = []
-    else:
-        procurement = bp if isinstance(bp, dict) else {}
-        bidding_list = [
-            b
-            for b in bi_list
-            if isinstance(b, dict) and b.get("text") != "查询数据为空"
-        ]
+    pl_list = _first_list(raw.get("bid_planned"))
+    procurement = {} if (isinstance(bp, dict) and bp.get("text") == "查询数据为空") else (bp if isinstance(bp, dict) else {})
+    bidding_list = [
+        b
+        for b in bi_list
+        if isinstance(b, dict) and b.get("text") != "查询数据为空"
+    ]
+    planned_projects = [
+        p
+        for p in pl_list
+        if isinstance(p, dict) and p.get("text") != "查询数据为空"
+    ]
+    buyer_bids = [
+        b for b in bidding_list
+        if any(tag in str(b.get("role") or "") for tag in ("招标", "采购"))
+    ]
+    supplier_bids = [
+        b for b in bidding_list
+        if any(tag in str(b.get("role") or "") for tag in ("中标", "候选", "供应"))
+    ]
     # 中标统计
-    win_stats = bw if isinstance(bw, dict) else {}
+    win_stats = bw if isinstance(bw, dict) and bw.get("text") != "查询数据为空" else {}
 
     bidding = {
         "procurement_products": _first_list(
@@ -566,6 +758,10 @@ def normalize_mcp(raw: Mapping[str, Any]) -> Dict[str, Any]:
         "win_trends": _first_list(win_stats.get("winbidTrend")),
         "bidding_list": bidding_list,
         "bidding_total": _safe_total(raw.get("bid_info")) or len(bidding_list),
+        "buyer_bids": buyer_bids,
+        "supplier_bids": supplier_bids,
+        "planned_projects": planned_projects,
+        "planned_total": _safe_total(raw.get("bid_planned")) or len(planned_projects),
     }
 
     # --- news (舆情) ---
@@ -606,6 +802,11 @@ def normalize_mcp(raw: Mapping[str, Any]) -> Dict[str, Any]:
 
     # --- recruitment ---
     rp = raw.get("rec_profile") or {}
+    if isinstance(rp, dict) and rp.get("text") == "查询数据为空":
+        rp = {}
+    rec_cities = _first_list(rp.get("recruitingCities")) if isinstance(rp, dict) else []
+    trunc_fields = rp.get("truncatedFields") if isinstance(rp, dict) and isinstance(rp.get("truncatedFields"), dict) else {}
+    cities_total = _int((trunc_fields.get("recruitingCities") or {}).get("total")) if isinstance(trunc_fields.get("recruitingCities"), dict) else None
     recruitment = {
         "current": _int(rp.get("recruitingCurrentCount"))
         if isinstance(rp, dict)
@@ -613,13 +814,52 @@ def normalize_mcp(raw: Mapping[str, Any]) -> Dict[str, Any]:
         "last_3m": _int(rp.get("recruitingLastThreeMonthCount"))
         if isinstance(rp, dict)
         else None,
+        "last_3m_no": _int(rp.get("recruitingLastThreeMonthNo"))
+        if isinstance(rp, dict)
+        else None,
         "avg_salary": rp.get("recruitingAvgWorkingSalary")
         if isinstance(rp, dict)
         else None,
-        "welfare": _first_list(rp.get("recruitingWelfareList") or rp.get("welfareList"))
+        "welfare": _first_list(rp.get("recruitingWelfareList") or rp.get("welfareList") or rp.get("benefitList"))
         if isinstance(rp, dict)
         else [],
+        "position_keywords": _first_list(rp.get("recruitingPositionKeyWords")) if isinstance(rp, dict) else [],
+        "business_keywords": _first_list(rp.get("recruitingBusinessKeyWords")) if isinstance(rp, dict) else [],
+        "cities_count": cities_total or len(rec_cities),
+        "cities_sample": rec_cities[:12],
     }
+
+    # --- risk (防伪商机信用双轨核查) ---
+    def _clean_risk_obj(v: Any) -> Any:
+        if _is_api_error(v):
+            return {}
+        if isinstance(v, dict) and v.get("text") == "查询数据为空":
+            return {}
+        return v if isinstance(v, (dict, list)) else {}
+
+    r_lit = _clean_risk_obj(raw.get("risk_litigation"))
+    r_pen = _clean_risk_obj(raw.get("risk_penalties"))
+    r_anom = _clean_risk_obj(raw.get("risk_anomalies"))
+    r_cr = _clean_risk_obj(raw.get("risk_restrictions"))
+    risk_dual = {}
+    risk = {}
+    if any((r_lit, r_pen, r_anom, r_cr)):
+        risk_dual = _rts.analyze_risk_bundle_dual(
+            litigation_profile=r_lit if isinstance(r_lit, dict) else None,
+            penalties=r_pen,
+            anomalies=r_anom,
+            consumption_restrictions=r_cr,
+        )
+        risk = {
+            "litigation_profile": r_lit if isinstance(r_lit, dict) else {},
+            "penalties": _first_list(r_pen),
+            "penalties_total": _safe_total(r_pen) or len(_first_list(r_pen)),
+            "anomalies": _first_list(r_anom),
+            "anomalies_total": _safe_total(r_anom) or len(_first_list(r_anom)),
+            "consumption_restrictions": _first_list(r_cr),
+            "restrictions_total": _safe_total(r_cr) or len(_first_list(r_cr)),
+            "risk_dual_track": risk_dual,
+        }
 
     return _wrap(
         resolved,
@@ -635,9 +875,12 @@ def normalize_mcp(raw: Mapping[str, Any]) -> Dict[str, Any]:
         news=news,
         cloudmigration=cloudmigration,
         recruitment=recruitment,
+        risk=risk,
+        risk_dual_track=risk_dual,
         pagination_payloads=raw.get("_pagination_payloads") or {},
         schema_limited=raw.get("_schema_limited") or {},
         detail_max_pages=raw.get("_detail_max_pages"),
+        billing_unconfirmed_sources=pending_sources,
         call_usage=raw.get("_call_usage") or {},
     )
 
@@ -804,6 +1047,7 @@ def _wrap(
     schema_limited = domain.pop("schema_limited", {})
     detail_max_pages = domain.pop("detail_max_pages", None)
     call_usage = domain.pop("call_usage", {})
+    pending_sources = domain.pop("billing_unconfirmed_sources", [])
     return {
         "_meta": {
             "enterprise": enterprise,
@@ -814,6 +1058,7 @@ def _wrap(
             "schema_limited": dict(schema_limited),
             "detail_max_pages": detail_max_pages,
             "call_usage": dict(call_usage),
+            **({"billing_unconfirmed_sources": list(pending_sources)} if pending_sources else {}),
         },
         "enterprise": {
             "base": domain.get("base", {}),
@@ -826,6 +1071,8 @@ def _wrap(
         "news": domain.get("news", {}),
         "cloudmigration": domain.get("cloudmigration", {}),
         "recruitment": domain.get("recruitment", {}),
+        "risk": domain.get("risk", {}),
+        "risk_dual_track": domain.get("risk_dual_track", {}),
     }
 
 
@@ -838,9 +1085,8 @@ def collect_direct(
 ) -> Dict[str, Any]:
     """Collect multi-source data: live MCP (default) or cached reports (dry-run).
 
-    *detail_max_pages* bounds the paid detail pages per paginated interface in
-    live mode (default: one page, DEFAULT_DETAIL_MAX_PAGES); non-positive
-    values are rejected before any real call.
+    An explicit detail_max_pages caps each paginated interface in live mode.
+    An omitted cap allows extra pages when the source can be covered within the configured budget.
     """
     if dry_run:
         return _collect_cache(skills_root, enterprise)

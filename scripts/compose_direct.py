@@ -16,6 +16,7 @@ BANNER = "企业商机事实与线索报告"
 SERVERS = [
     "enterprise-mcp-server",
     "enterprise-operation-mcp-server",
+    "enterprise-risk-mcp-server",
     "bidding-mcp-server",
     "news-mcp-server",
     "cloudmigration-mcp-server",
@@ -24,18 +25,20 @@ SERVERS = [
 PRODUCTS = [
     "企业基础信息",
     "经营动态",
-    "采购与中标统计",
+    "采购、拟建与中标统计",
     "舆情统计",
     "云资产线索",
     "招聘公开线索",
+    "信用风险核查",
 ]
 DOMAINS = [
     ("enterprise", "主体与工商基础"),
     ("operation", "经营公开线索"),
-    ("bidding", "采购与中标事实"),
+    ("bidding", "采购、拟建与中标事实"),
     ("news", "舆情统计"),
     ("cloudmigration", "云资产触点"),
     ("recruitment", "招聘公开线索"),
+    ("risk", "信用风险核查"),
 ]
 
 
@@ -98,10 +101,14 @@ def _section(
 _TREND_LABELS = {
     "isStaffExpandIn3Month": "近3月人员扩张",
     "isStaffExpandIn6Month": "近6月人员扩张",
+    "isStaffExpandIn12Month": "近12月人员扩张",
     "isExpandNewCityIn3Month": "近3月新增城市",
     "isExpandNewCityIn6Month": "近6月新增城市",
     "isExpandNewCityIn12Month": "近12月新增城市",
     "isFoundSubsidiaryIn3Month": "近3月新增子公司",
+    "isFoundSubsidiaryIn6Month": "近6月新增子公司",
+    "isFoundSubsidiaryIn12Month": "近12月新增子公司",
+    "isDiffAreaWinBidIn3Month": "近3月跨区域中标",
     "isDiffAreaWinBidIn6Month": "近6月跨区域中标",
     "isDiffAreaWinBidIn12Month": "近12月跨区域中标",
 }
@@ -133,13 +140,16 @@ _FIELD_LABELS = {
 _ORGANIZED_KEYS = {
     "operation": ("人员规模", "年营业额", "融资轮次", "融资记录", "经营趋势命中", "上榜记录"),
     "bidding": (
+        "拟建项目总量",
+        "拟建项目精选",
+        "买方招标样本数",
+        "供方中标/候选样本数",
         "采购品类统计",
         "采购区域统计",
         "中标标的分布",
         "中标区域分布",
         "中标金额分布",
         "中标年度趋势",
-        "招投标明细",
         "招投标记录总量",
     ),
     "news": ("情感分布", "月度情感趋势"),
@@ -159,8 +169,19 @@ _ORGANIZED_KEYS = {
         "当前招聘公开数",
         "近三月招聘公开数",
         "平均薪酬（元/月）",
+        "核心业务方向",
+        "高频岗位方向",
+        "招聘覆盖城市数",
         "福利标签",
         "窗口口径",
+    ),
+    "risk": (
+        "风险时效综合研判",
+        "时间切分点",
+        "当前存续/近12月风险",
+        "12个月前历史风险",
+        "失信/限高红线",
+        "行政处罚/经营异常",
     ),
 }
 
@@ -281,14 +302,25 @@ def _organized_core(core: Mapping[str, Any]) -> Dict[str, Any]:
         out["operation"] = {k: v for k, v in organized.items() if v not in (None, "", "-", [], {})}
     bid = core.get("bidding")
     if isinstance(bid, dict) and not any(k in bid for k in _ORGANIZED_KEYS["bidding"]):
+        pl_list = list(bid.get("planned_projects") or [])
+        pl_brief = "；".join(
+            f"{str(p.get('ppApprovalTime') or p.get('ppPublishTime') or '')[:10]} {p.get('ppTitle') or p.get('title') or ''}".strip()
+            for p in pl_list[:5]
+            if isinstance(p, dict) and (p.get("ppTitle") or p.get("title"))
+        )
+        buyer_cnt = len(bid.get("buyer_bids") or [])
+        supplier_cnt = len(bid.get("supplier_bids") or [])
         organized = {
+            "拟建项目总量": bid.get("planned_total"),
+            "拟建项目精选": pl_brief,
+            "买方招标样本数": buyer_cnt if buyer_cnt else None,
+            "供方中标/候选样本数": supplier_cnt if supplier_cnt else None,
             "采购品类统计": _one_line(bid.get("procurement_products")),
             "采购区域统计": _one_line(bid.get("procurement_areas")),
             "中标标的分布": _one_line(bid.get("win_subjects")),
             "中标区域分布": _one_line(bid.get("win_areas")),
             "中标金额分布": _one_line(bid.get("win_amounts")),
             "中标年度趋势": _one_line(bid.get("win_trends")),
-            "招投标明细": _one_line(bid.get("bidding_list")),
             "招投标记录总量": bid.get("bidding_total"),
         }
         out["bidding"] = {k: v for k, v in organized.items() if v not in (None, "", "-", [], {})}
@@ -329,11 +361,17 @@ def _organized_core(core: Mapping[str, Any]) -> Dict[str, Any]:
         current = _int(rec.get("current"))
         last3 = _int(rec.get("last_3m"))
         welfare = rec.get("welfare") or []
+        biz_kws = rec.get("business_keywords") or []
+        pos_kws = rec.get("position_keywords") or []
+        cities_cnt = _int(rec.get("cities_count"))
         organized = {
             "当前招聘公开数": current,
             "近三月招聘公开数": last3,
             "平均薪酬（元/月）": _salary_text(rec.get("avg_salary")),
-            "福利标签": _one_line(welfare) if welfare else None,
+            "核心业务方向": "、".join(str(x) for x in biz_kws[:6]) if biz_kws else None,
+            "高频岗位方向": "、".join(str(x) for x in pos_kws[:6]) if pos_kws else None,
+            "招聘覆盖城市数": cities_cnt if cities_cnt else None,
+            "福利标签": _one_line(welfare[:10]) if welfare else None,
         }
         if current is not None and last3 is not None and current == last3:
             organized["窗口口径"] = (
@@ -343,6 +381,25 @@ def _organized_core(core: Mapping[str, Any]) -> Dict[str, Any]:
         out["recruitment"] = {
             k: v for k, v in organized.items() if v not in (None, "", "-", [], {})
         }
+    rk = core.get("risk")
+    if isinstance(rk, dict) and not any(k in rk for k in _ORGANIZED_KEYS["risk"]):
+        dual = rk.get("risk_dual_track") if isinstance(rk.get("risk_dual_track"), dict) else {}
+        lp = rk.get("litigation_profile") if isinstance(rk.get("litigation_profile"), dict) else {}
+        cur_items = list(dual.get("current_items") or [])
+        hist_items = list(dual.get("historical_items") or [])
+        ed_tot = _int(lp.get("edTotal")) or 0
+        lim_tot = _int(lp.get("limitedTotal")) or 0
+        pen_tot = _int(rk.get("penalties_total")) or 0
+        anom_tot = _int(rk.get("anomalies_total")) or 0
+        organized = {
+            "风险时效综合研判": dual.get("verdict") or "低风险清洁",
+            "时间切分点": dual.get("cutoff_date") or "-",
+            "当前存续/近12月风险": "；".join(str(x.get("label") or "") for x in cur_items) if cur_items else "未检出当前在列或近12个月新增实质风险",
+            "12个月前历史风险": "；".join(str(x.get("label") or "") for x in hist_items) if hist_items else "未检出12个月前历史风险记录",
+            "失信/限高红线": f"失信 {ed_tot} 条 / 限制高消费 {lim_tot} 条",
+            "行政处罚/经营异常": f"行政处罚 {pen_tot} 条 / 经营异常 {anom_tot} 条",
+        }
+        out["risk"] = {k: v for k, v in organized.items() if v not in (None, "", "-", [], {})}
     return out
 
 
@@ -482,10 +539,11 @@ def build_direct_payload(
     for key, title in (
         ("enterprise", "主体与工商基础"),
         ("operation", "经营公开线索"),
-        ("bidding", "采购与中标事实（分列）"),
+        ("bidding", "采购、拟建与中标事实（分列）"),
         ("news", "舆情情感统计"),
         ("cloudmigration", "云资产与数字触点"),
         ("recruitment", "招聘公开线索"),
+        ("risk", "信用风险核查"),
     ):
         _section(
             sections,
@@ -499,13 +557,35 @@ def build_direct_payload(
     cloud = data.get("cloudmigration") or {}
     rec = data.get("recruitment") or {}
     op = data.get("operation") or {}
+    risk_block = data.get("risk") or {}
+    risk_dual = data.get("risk_dual_track") or (risk_block.get("risk_dual_track") if isinstance(risk_block, dict) else {}) or {}
+    risk_assessed = isinstance(risk_dual, Mapping) and bool(risk_dual.get("verdict"))
     metrics = []
     records = []
     insights = []
     procurement = list(bidding.get("procurement_products") or [])
     procurement_areas = list(bidding.get("procurement_areas") or [])
     wins = list(bidding.get("win_subjects") or [])
+    buyer_bids = list(bidding.get("buyer_bids") or [])
+    planned_projects = list(bidding.get("planned_projects") or [])
+    planned_total = _int(bidding.get("planned_total"))
     bid_total = _int(bidding.get("bidding_total"))
+    if planned_total is not None and planned_total > 0:
+        metrics.append(
+            {
+                "label": "母体拟建项目总量",
+                "value": str(planned_total),
+                "hint": "买方备案/拟建前置项目线索（优先切入窗口）",
+            }
+        )
+    if buyer_bids:
+        metrics.append(
+            {
+                "label": "买方招标样本数",
+                "value": str(len(buyer_bids)),
+                "hint": "标讯明细中角色为招标/采购方的公开记录",
+            }
+        )
     if procurement:
         metrics.append(
             {
@@ -527,7 +607,7 @@ def build_direct_payload(
             {
                 "label": "标讯记录总量",
                 "value": str(bid_total),
-                "hint": "含投标/中标公开记录，不等同采购需求",
+                "hint": "含投标/中标公开记录（已与买方采购分列）",
             }
         )
     if wins:
@@ -584,12 +664,27 @@ def build_direct_payload(
                 "hint": "舆情风险线索，不作法律定性",
             }
         )
-    if procurement or procurement_areas:
+    if risk_assessed:
+        metrics.append(
+            {
+                "label": "当前/近12月风险项",
+                "value": str(len(risk_dual.get("current_items") or [])),
+                "hint": "当前存续或近12个月新增涉诉/执行/异常项（优先核验）",
+            }
+        )
+        metrics.append(
+            {
+                "label": "12个月前历史风险项",
+                "value": str(len(risk_dual.get("historical_items") or [])),
+                "hint": "历史已结或12个月前陈案项（仅作背景参考）",
+            }
+        )
+    if planned_projects or buyer_bids or procurement or procurement_areas:
         insights.append(
             {
                 "feature": "采购侧公开线索",
-                "evidence": f"采购品类统计项 {len(procurement)}、区域统计项 {len(procurement_areas)}。",
-                "interpretation": "可作为采购研究入口；统计未提供当前预算、采购计划或截至日，必须人工核验。",
+                "evidence": f"母体拟建项目 {planned_total or len(planned_projects)} 条、买方招标样本 {len(buyer_bids)} 条、采购品类统计项 {len(procurement)}。",
+                "interpretation": "可作为买方采购研究入口；拟建与历史招标未直接披露放款节奏，须结合商务拜访核验。",
             }
         )
     elif wins or bid_total:
@@ -627,7 +722,7 @@ def build_direct_payload(
             {
                 "feature": "负面舆情提示",
                 "evidence": f"情感统计中负面 {negative} 条，总量 {total} 条。",
-                "interpretation": "应人工复核负面样本、时间和相关性；本报告未查询司法/合规风险，不作信用或法律结论。",
+                "interpretation": "核查报道时间及与企业的关联，再结合当前及近12个月信用记录评估账期。",
             }
         )
     for m in metrics[:8]:
@@ -639,17 +734,37 @@ def build_direct_payload(
     ]
     if not confirmed:
         missing.insert(0, "主体工商确认")
-    missing.append("司法与合规风险（未纳入本次扫描范围）")
+    cur_risk_items = list(risk_dual.get("current_items") or []) if isinstance(risk_dual, dict) else []
+    hist_risk_items = list(risk_dual.get("historical_items") or []) if isinstance(risk_dual, dict) else []
+    cur_high_risks = [x for x in cur_risk_items if isinstance(x, dict) and x.get("severity") == "high"]
+    if not confirmed:
+        v_level = "数据不足"
+        v_rec = "先确认主体"
+    elif not risk_assessed:
+        v_level = "商机线索待核验 · 司法与合规风险未评估"
+        v_rec = "先核验司法与合规风险，再决定报价和账期"
+    elif cur_high_risks:
+        v_level = "发现商机线索，近期执行及重大风险需核查"
+        v_rec = "开展报价或签约沟通前核查信用风险"
+    else:
+        v_level = "发现商机线索，已查信用记录未见重大风险"
+        v_rec = "先核实拟建项目与采购安排，再决定跟进"
+    risk_summary = (
+        f"，同时核查当前存续及近12个月信用风险（当前风险 {len(cur_risk_items)} 项，历史记录 {len(hist_risk_items)} 项）。"
+        if risk_assessed
+        else "。司法与合规风险未评估。报价和账期决策前需补充核查。"
+    )
     verdict = {
-        "level": "线索观察" if confirmed else "数据不足",
-        "recommendation": "进入人工核验" if confirmed else "先确认主体",
+        "level": v_level,
+        "recommendation": v_rec,
         "summary": (
-            "报告仅列示可核验的采购、中标、经营、招聘、云资产和舆情事实，不生成商机分或成交概率。"
+            f"报告基于公开记录对「{canon}」整理七类公开商机线索，分别列示买方拟建项目和招标、供方历史中标{risk_summary}"
             if confirmed
             else "主体未通过工商名称和统一社会信用代码确认，不形成商机判断。"
         ),
-        "blockers": [],
-        "key_concerns": ([f"负面舆情统计 {negative} 条"] if negative else [])
+        "blockers": [str(x.get("label") or "") for x in cur_high_risks[:3]],
+        "key_concerns": ([f"近12月高关注风险：{x.get('label')}" for x in cur_high_risks[:2]])
+        + ([f"负面舆情统计 {negative} 条"] if negative else [])
         + [f"缺口：{x}" for x in missing],
         "specialty_average": None,
     }
@@ -668,7 +783,9 @@ def build_direct_payload(
         dry_run=dry_run,
     )
     core["bizopp_forensics"] = forensics
-    abstract = f"本报告对「{canon}」进行商机事实整理。" + str(verdict["summary"])
+    if not risk_dual and isinstance(forensics.get("risk_dual_track"), dict):
+        risk_dual = dict(forensics["risk_dual_track"])
+    abstract = str(verdict["summary"])
     report = {
         "report_type": REPORT_TYPE,
         "title": f"{canon} 企业商机线索报告",
@@ -685,16 +802,23 @@ def build_direct_payload(
         "executive_summary": [verdict["summary"]]
         + [x["interpretation"] for x in insights[:4]],
         "verdict": verdict,
+        "risk_dual_track": dict(risk_dual) if isinstance(risk_dual, Mapping) else {},
         "specialty_scores": {"items": [], "average": None, "rating_eligible": False},
         "metrics": metrics,
         "caliber": {
             "match_target": canon,
-            "match_type": "单企业商机事实观察（不评分）",
+            "match_type": "企业商机线索与信用风险分析",
             "data_scope": f"有效覆盖 {populated}/{total_sections} 个主题域；生成时间 {dt.datetime.now().astimezone().isoformat(timespec='seconds')}",
             "products": PRODUCTS,
-            "limit": "缺口："
-            + "；".join(missing)
-            + "。中标业绩不等同采购需求，招聘和云资产不等同预算；司法与合规风险未评估。",
+            "limit": (
+                ("缺口：" + "；".join(missing) + "。") if missing else ""
+            )
+            + "母体/子公司拟建项目与买方招标已与供方历史中标严格分离；招聘、云资产及榜单仅反映组织活跃度，不直接等同预算；"
+            + (
+                "风险核查按近12个月切分当前活跃项与历史背景项。"
+                if risk_assessed
+                else "司法与合规风险未评估。"
+            ),
         },
         "core_analysis": {**core, "sections": sections},
         "representative_records": records,
@@ -716,6 +840,7 @@ def build_direct_payload(
             "data_hygiene": data_hygiene,
             "enabled_modules": {
                 "deep_probe_enabled": bool(deep_probe),
+                "risk_dual_track_enabled": bool(risk_dual),
             },
             "tool_errors": list(errors),
             "products": [{"name": p} for p in PRODUCTS],
@@ -728,13 +853,14 @@ def build_direct_payload(
         call_usage = meta.get("call_usage")
         if isinstance(call_usage, dict) and call_usage:
             report["data_source"]["call_usage"] = call_usage
-        if max_pages is None:
-            budget_note = (
-                "明细接口默认按单页预算采集（每接口仅请求第 1 页，该页同时用于分析与上游 total 发现，不重复计费）；"
-                "如需更多明细页，请先规划所需结论与数据维度，再用 --max-pages N 明确页数预算；"
-                "若预算不足以支撑关键结论，必须说明证据缺口与预计所需额外页数，不得悄悄降级结论或扩大计费范围。"
-            )
-            report["caliber"]["limit"] += budget_note
+        pending_sources = meta.get("billing_unconfirmed_sources")
+        if pending_sources:
+            report["data_source"]["billing_status"] = "unconfirmed"
+            report["data_source"]["billing_unconfirmed_sources"] = pending_sources
+            report["caliber"]["limit"] += "部分来源的查询计费状态待确认，已保留取得的记录。"
+        if max_pages is not None:
+            report["caliber"]["limit"] += f"每项明细最多采集 {max_pages} 页。"
+        report["caliber"]["limit"] += "各项明细的采集量及披露总量见分页统计。"
         for note in (meta.get("schema_limited") or {}).values():
             report["caliber"]["limit"] += note
     return synthesize_bizopp_conclusions(apply_content_review(report, evidence))

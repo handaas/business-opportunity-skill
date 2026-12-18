@@ -48,6 +48,7 @@ from bizopp_model import build_bizopp_model
 from deliver_bizopp_workbook import build_bizopp_workbook
 from deliver_bizopp_board import render_bizopp_board_html
 from deliver_bizopp_brief import render_bizopp_brief_markdown
+from deliver_bizopp_docx import build_bizopp_docx
 
 SKILLS_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -58,7 +59,10 @@ def _safe_filename(name: str) -> str:
 
 
 def generate_deliverables(payload: Dict[str, Any], out_dir: pathlib.Path) -> List[Dict[str, str]]:
-    """Produce 5-Sheet Opportunity CRM Excel, Interactive Action Board HTML & Brief MD."""
+    """Produce mode-specific V3 deliverables:
+    - batch_leads: Word (.docx) ONLY (chart HTML rendered strictly in memory for 2x Retina PNG charts)
+    - enterprise : HTML Board + Word (.docx) + Excel (.xlsx)
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     subject = payload.get("subject") or {}
     core = payload.setdefault("core_analysis", {})
@@ -67,17 +71,28 @@ def generate_deliverables(payload: Dict[str, Any], out_dir: pathlib.Path) -> Lis
             payload, dry_run=bool((payload.get("data_source") or {}).get("dry_run"))
         )
     safe_name = _safe_filename(str(subject.get("enterprise") or subject.get("match_raw") or "目标企业"))
-    xlsx_path = out_dir / f"B2B商机线索与跟进CRM台账_{safe_name}.xlsx"
-    board_path = out_dir / f"B2B商机信号交互看板_{safe_name}.html"
-    brief_path = out_dir / f"B2B商机跟进速报_{safe_name}.md"
-    build_bizopp_workbook(payload, xlsx_path)
-    board_path.write_text(render_bizopp_board_html(payload), encoding="utf-8")
-    brief_path.write_text(render_bizopp_brief_markdown(payload), encoding="utf-8")
-    deliverables = [
-        {"kind": "xlsx", "title": "B2B商机线索与跟进CRM台账（5-Sheet Excel）", "path": str(xlsx_path)},
-        {"kind": "board_html", "title": "B2B商机信号与跟进交互看板（HTML）", "path": str(board_path)},
-        {"kind": "brief_md", "title": "B2B商机跟进速报（Markdown）", "path": str(brief_path)},
-    ]
+    is_batch = bool((core.get("batch_leads") or {}).get("ranked_accounts"))
+    # Always render chart HTML in memory first; only write to disk in enterprise mode
+    board_html = render_bizopp_board_html(payload)
+    if is_batch:
+        batch_tag = _safe_filename(re.sub(r"^多客户商机对标[_·\s]*", "", safe_name))
+        docx_path = out_dir / f"多客户商机排序与信用核查报告_{batch_tag}.docx"
+        build_bizopp_docx(payload, docx_path, board_html=board_html)
+        deliverables = [
+            {"kind": "docx", "title": "多客户商机排序与信用核查报告（Word）", "path": str(docx_path)},
+        ]
+    else:
+        xlsx_path = out_dir / f"B2B商机线索与跟进CRM台账_{safe_name}.xlsx"
+        docx_path = out_dir / f"商机分析与信用核查报告_{safe_name}.docx"
+        board_path = out_dir / f"B2B商机信号交互看板_{safe_name}.html"
+        board_path.write_text(board_html, encoding="utf-8")
+        build_bizopp_workbook(payload, xlsx_path)
+        build_bizopp_docx(payload, docx_path, board_html=board_html)
+        deliverables = [
+            {"kind": "board_html", "title": "B2B商机信号与跟进交互看板（HTML）", "path": str(board_path)},
+            {"kind": "docx", "title": "商机分析与信用核查报告（Word）", "path": str(docx_path)},
+            {"kind": "xlsx", "title": "B2B商机线索与跟进CRM台账（Excel）", "path": str(xlsx_path)},
+        ]
     payload["deliverables"] = deliverables
     return deliverables
 
@@ -119,11 +134,13 @@ def _emit(payload: Dict[str, Any], args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compose a business-opportunity report.")
-    parser.add_argument("--enterprise", required=True, help="企业全称或关键词（关键词自动模糊补全）")
+    parser.add_argument("--enterprise", default="", help="单企业全称或关键词（关键词自动模糊补全）")
+    parser.add_argument("--enterprises", default="", help="多客户商机优先级排序列表，逗号/分号分隔（如 \"企业A,企业B,企业C\"）")
+    parser.add_argument("--mode", default="single", choices=("single", "batch_leads"), help="分析模式：single（单企业深挖）或 batch_leads（客户评分与信用核查）")
     parser.add_argument("--keyword-type", default="name", help="主体类型：name/nameId/regNumber/socialCreditCode")
     parser.add_argument("--max-pages", type=int, default=None,
-                        help="每个分页明细接口最多请求的页数（正整数，默认 1 页）；每页均计费，先规划结论与数据维度再定预算")
-    parser.add_argument("--dry-run", action="store_true", help="不调真实 MCP，读缓存报告做交叉分析")
+                        help="每项明细的严格页数上限（正整数）。省略时以 5 页为基础预算，按可取全范围补采")
+    parser.add_argument("--dry-run", action="store_true", help="不调真实 MCP，使用离线演练样例")
     parser.add_argument("--no-direct-mcp", action="store_true", help="禁用多 MCP 直连，改用旧融合引擎聚合原子报告")
     parser.add_argument("--reports-dir", help="[旧模式] 读取已有原子报告 JSON 的目录")
     parser.add_argument("--skills-dir", help="[旧模式] 运行各原子 skill 生成报告")
@@ -131,15 +148,39 @@ def main() -> None:
     parser.add_argument("--output", help="输出 JSON 路径")
     parser.add_argument("--report-output", help="同时输出 HTML + Markdown")
     parser.add_argument("--pdf-output", help="额外输出 PDF 报告（.pdf）；需要 Playwright + Chromium")
-    parser.add_argument("--no-deliverables", action="store_true", help="跳过生成商机CRM Excel、交互看板 HTML 与速报 MD")
-    parser.add_argument("--probe-top", type=int, default=10, help="重点子公司标讯与高新资质核查上限（默认 10）")
+    parser.add_argument("--no-deliverables", action="store_true", help="跳过生成商机CRM Excel、Word、交互看板 HTML 与速报 MD")
+    parser.add_argument("--probe-top", type=int, default=10, help="重点子公司标讯与高新资质核查上限（默认 10；多客户模式默认上限 5）")
     parser.add_argument("--no-deep-probe", action="store_true", help="关闭子公司标讯/拟建/高新核查，交付物自动省略对应板块")
     args = parser.parse_args()
 
     if args.max_pages is not None and (args.max_pages < 1):
-        parser.error("--max-pages 必须为正整数（默认 1）")
+        parser.error("--max-pages 必须为正整数")
 
     deep_on = not args.no_deep_probe
+
+    # Batch multi-account lead scoring mode
+    from bizopp_batch import build_batch_leads_payload, parse_enterprises_arg
+    ent_list = parse_enterprises_arg(args.enterprises)
+    if args.mode == "batch_leads" or len(ent_list) >= 2:
+        if len(ent_list) < 2 and args.enterprise:
+            ent_list = parse_enterprises_arg(args.enterprise)
+        if len(ent_list) < 2:
+            parser.error("batch_leads 模式需通过 --enterprises \"企业A,企业B,企业C\" 提供至少 2 家企业")
+        print(f"模式: 多客户商机排序与信用核查报告（{len(ent_list)} 家，{'dry-run 演练' if args.dry_run else '真实查询'}）", file=sys.stderr)
+        payload = build_batch_leads_payload(
+            ent_list,
+            args.keyword_type,
+            dry_run=args.dry_run,
+            skills_root=str(SKILLS_ROOT),
+            max_pages=args.max_pages,
+            deep_probe=deep_on,
+            probe_top=min(5, max(0, int(args.probe_top))),
+        )
+        _emit(payload, args)
+        return
+
+    if not args.enterprise:
+        parser.error("请提供 --enterprise <企业名称> 或 --mode batch_leads --enterprises \"企业A,企业B,企业C\"")
 
     # Default: direct multi-MCP mode (unless legacy flags explicitly request old engine)
     use_direct = not (args.no_direct_mcp or args.reports_dir or args.skills_dir)
