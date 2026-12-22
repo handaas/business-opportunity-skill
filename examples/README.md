@@ -1,17 +1,15 @@
-# business-opportunity-skill：已验收示例
+# business-opportunity-skill：业务场景示例交付物
 
-本目录只展示 **5 个完全通过的真实正向场景**（最低要求4例）。
+本目录与 [README.md](../README.md)、[PRODUCT_README.md](../PRODUCT_README.md) 中的业务场景一一对应，提供可直接打开查阅的最新完整交付物组合。
 
-每例均为真实、非空、非缓存调用；技术检查、独立业务检查和离线浏览器检查全部通过。不把空数据、报错处理或仅生成页面计作通过。历史验收记录保留在本地 test-records/；本目录的 HTML/Markdown 由原 JSON 重渲染，不代表重新查询或重新验收。
+| 场景标题 | 模式 | 示例对象 | 快速查看交付物 |
+| --- | --- | --- | --- |
+| [多客户 B2B 商机优先级排序与防伪信用剧本（科大讯飞 × 海康威视 × 大疆）](bizopp_batch_robotics_ai/README.md) | `batch_leads` | 多客户商机对标_科大讯飞 × 海康威视 × 大疆 | [Word](bizopp_batch_robotics_ai/多客户商机排序与信用核查报告_科大讯飞_×_海康威视_×_大疆.docx) · [JSON](bizopp_batch_robotics_ai/data.json) |
+| [深圳市大疆创新科技有限公司 企业商机线索报告](bizopp_dji/README.md) | `enterprise` | 深圳市大疆创新科技有限公司 | [HTML](bizopp_dji/B2B商机信号交互看板_深圳市大疆创新科技有限公司.html) · [Word](bizopp_dji/商机分析与信用核查报告_深圳市大疆创新科技有限公司.docx) · [Excel](bizopp_dji/B2B商机线索与跟进CRM台账_深圳市大疆创新科技有限公司.xlsx) · [JSON](bizopp_dji/data.json) |
 
-| 场景 | 真实使用需求 | 报告 |
-|---|---|---|
-| [上云服务商机识别](02-cloud-migration/README.md) | 分析海尔智家股份有限公司的云资产、经营与招聘信号，寻找数字化升级触点。 | [HTML](02-cloud-migration/report.html) / [MD](02-cloud-migration/report.md) / [JSON](02-cloud-migration/report.json) |
-| [扩张型企业销售线索](03-rapid-hiring/README.md) | 分析比亚迪股份有限公司的招聘、经营和招采活跃度，判断扩张带来的企业服务需求。 | [HTML](03-rapid-hiring/report.html) / [MD](03-rapid-hiring/report.md) / [JSON](03-rapid-hiring/report.json) |
-| [舆情风险商机筛查](05-reputation-screening/README.md) | 分析恒大地产集团有限公司的经营、采购和舆情风险，判断是否应暂缓销售投入。 | [HTML](05-reputation-screening/report.html) / [MD](05-reputation-screening/report.md) / [JSON](05-reputation-screening/report.json) |
-| [零售企业数字化商机](06-regional-retail/README.md) | 评估永辉超市股份有限公司的经营、云资产、招聘与新闻信号，寻找零售数字化商机。 | [HTML](06-regional-retail/report.html) / [MD](06-regional-retail/report.md) / [JSON](06-regional-retail/report.json) |
-| [科技企业增长商机](07-technology-growth/README.md) | 分析小米科技有限责任公司的经营、招聘、云资产和招投标信号，评估企业服务商机。 | [HTML](07-technology-growth/report.html) / [MD](07-technology-growth/report.md) / [JSON](07-technology-growth/report.json) |
+## 说明与归档
 
-- [逐例验收结果](results.json) · [业务复核](review.json) · [证据摘要](evidence-index.json)
-- 完整测试记录仅存于本地 test-records/live-replaced-20261027/（仅本地审计用，不随本目录发布），不属于可展示示例。
-- 当前数据与结论限于原查询时点及公开样本；覆盖率不代表准确率或低风险。
+- 场景元数据清单：[scenarios.json](scenarios.json)
+- 以上示例均由实测数据按当前规范离线复编而成；各项指标口径、样本边界及局限详见各场景子目录 `README.md` 与报告文末「口径与边界」。
+- 早期历史验收批次（2026-10-27）原始记录保留在本地 `test-records/live-replaced-20261027/`（仅本地审计留档，不随远端仓库发布）。
+- 若场景包含 HTML 交互看板/报告，支持在浏览器中直接打开、离线交互筛选以及通过打印功能导出 PDF。

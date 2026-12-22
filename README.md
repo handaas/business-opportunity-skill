@@ -117,15 +117,26 @@ python3 business-opportunity-skill/scripts/verify_gate.py business-opportunity-s
   - `多客户商机排序与信用核查报告_<组合>.docx`：精装可编辑 Word 报告（独立 A4 报告封面、全包 `微软雅黑` + `zh-CN` 字体锁定、顶部简明「数据洞察」、内存预渲染 4 幅 2x 高清图表、双轨信用核查、P0/P1/P2 优先级矩阵、拟建前置卡位清单、CRM 剧本与文末两个附录）。
   - `data.json`：结构化多域数据、`data_insights`、`risk_dual_track` 与 `quality_report`。
 
+### 快速查看示例交付物
+
+全部业务场景示例成品已整理在 [examples/README.md](examples/README.md)，点击下方链接可直接快速查看：
+
+| 示例场景 | 模式 | 快速查看 |
+| --- | --- | --- |
+| 多客户 B2B 商机优先级排序与防伪信用剧本（科大讯飞 × 海康威视 × 大疆） | `batch_leads` | [Word](examples/bizopp_batch_robotics_ai/多客户商机排序与信用核查报告_科大讯飞_×_海康威视_×_大疆.docx) · [JSON](examples/bizopp_batch_robotics_ai/data.json) · [说明](examples/bizopp_batch_robotics_ai/README.md) |
+| 深圳市大疆创新科技有限公司 企业商机线索报告 | `enterprise` | [HTML](examples/bizopp_dji/B2B商机信号交互看板_深圳市大疆创新科技有限公司.html) · [Word](examples/bizopp_dji/商机分析与信用核查报告_深圳市大疆创新科技有限公司.docx) · [Excel](examples/bizopp_dji/B2B商机线索与跟进CRM台账_深圳市大疆创新科技有限公司.xlsx) · [JSON](examples/bizopp_dji/data.json) · [说明](examples/bizopp_dji/README.md) |
+
 ## 目录结构与延伸阅读
 
 ```text
 business-opportunity-skill/
 ├── README.md                      # 安装、配置与使用指南
+├── PRODUCT_README.md              # 面向业务用户的产品介绍与场景说明
 ├── SKILL.md                       # 智能体使用契约、场景路由与写作规范
 ├── requirements.txt               # 本 Skill 独立运行依赖
 ├── agents/openai.yaml             # 智能体元数据定义
 ├── assets/config.example.json     # 脱敏示例配置
+├── examples/                      # 业务场景示例交付物与说明（见 examples/README.md）
 ├── references/
 │   ├── deliverable-spec.md        # 交付物规范与数据口径
 │   ├── dimension-matrix.md        # 维度矩阵
@@ -140,6 +151,8 @@ business-opportunity-skill/
 ```
 
 - [使用流程、意图路由与执行契约（SKILL.md）](SKILL.md)
+- [产品介绍与业务场景说明（PRODUCT_README.md）](PRODUCT_README.md)
+- [业务场景示例交付物总览（examples/README.md）](examples/README.md)
 - [`business-opportunity-skill` 交付物规范与数据口径](references/deliverable-spec.md)
 - [维度矩阵](references/dimension-matrix.md)
 - [证据评分模型](references/evidence-scoring.md)

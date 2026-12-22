@@ -84,6 +84,13 @@
 | 单企业商机深挖与信用核查 | HTML 交互看板 + Word 专报 + Excel 台账 + JSON 数据 | 买方拟建与招标分列、子公司线索、近 12 个月信用把关与客户跟进表 |
 | 多客户商机优先级排序 | Word 专报 + JSON 数据 | 多客户同口径评分对比、优先与暂缓分层、拟建前置清单与签约核查项 |
 
+**快速查看示例交付物**（更多说明见 [示例总览](examples/README.md)）：
+
+| 示例场景 | 快速查看 |
+| --- | --- |
+| 多客户 B2B 商机优先级排序与防伪信用剧本（科大讯飞 × 海康威视 × 大疆） | [Word](examples/bizopp_batch_robotics_ai/多客户商机排序与信用核查报告_科大讯飞_×_海康威视_×_大疆.docx) · [JSON](examples/bizopp_batch_robotics_ai/data.json) · [说明](examples/bizopp_batch_robotics_ai/README.md) |
+| 深圳市大疆创新科技有限公司 企业商机线索报告 | [HTML](examples/bizopp_dji/B2B商机信号交互看板_深圳市大疆创新科技有限公司.html) · [Word](examples/bizopp_dji/商机分析与信用核查报告_深圳市大疆创新科技有限公司.docx) · [Excel](examples/bizopp_dji/B2B商机线索与跟进CRM台账_深圳市大疆创新科技有限公司.xlsx) · [JSON](examples/bizopp_dji/data.json) · [说明](examples/bizopp_dji/README.md) |
+
 ## 💡 使用数据时，请留意
 
 - **买方需求与供方中标分开看。** 企业作为供应商历史中标多，只反映业务体量，不能直接当作对外采购预算；真正的前置机会优先看拟建项目与买方招标。
