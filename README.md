@@ -1,4 +1,4 @@
-# 企业商机分析与信用核查（`business-opportunity-skill`）
+# 商机识别助手（`business-opportunity-skill`）
 
 跨工商、经营融资与榜单、招投标与拟建项目、舆情资讯、上云数字资产、岗位招聘与信用风险核查七类公开数据的多域 B2B 商机分析工具，支持**单企业深度商机研判（输出 HTML看板 + Word + Excel + `data.json`）**与**多客户 P0/P1/P2 商机优先级量化排序（`batch_leads`，输出可编辑 Word + `data.json`）**。
 
